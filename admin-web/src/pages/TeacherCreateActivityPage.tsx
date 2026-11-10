@@ -98,6 +98,40 @@ const DIFFICULTY_RANGES: Record<
   },
 };
 
+const ERROR_FIELD_ORDER: Array<
+  keyof FormErrors
+> = [
+  "title",
+  "topic",
+  "grade",
+  "difficulty",
+  "questionCount",
+  "questionSource",
+];
+
+const ERROR_FIELD_IDS: Record<
+  keyof FormErrors,
+  string
+> = {
+  title:
+    "activity-title",
+
+  topic:
+    "activity-topic",
+
+  grade:
+    "activity-grade",
+
+  difficulty:
+    "activity-difficulty",
+
+  questionCount:
+    "activity-question-count",
+
+  questionSource:
+    "activity-question-source-generated",
+};
+
 function difficultyLabel(
   difficulty:
     Difficulty
@@ -185,6 +219,12 @@ function TeacherCreateActivityPage() {
       ""
     );
 
+  /*
+   * =========================
+   * AUTH
+   * =========================
+   */
+
   useEffect(
     () => {
       const unsubscribe =
@@ -222,6 +262,81 @@ function TeacherCreateActivityPage() {
     ]
   );
 
+  /*
+   * =========================
+   * SCROLL TO FIRST ERROR
+   * =========================
+   */
+
+  useEffect(
+    () => {
+      const firstError =
+        ERROR_FIELD_ORDER.find(
+          (
+            field
+          ) =>
+            Boolean(
+              errors[
+                field
+              ]
+            )
+        );
+
+      if (
+        !firstError
+      ) {
+        return;
+      }
+
+      const element =
+        document.getElementById(
+          ERROR_FIELD_IDS[
+            firstError
+          ]
+        );
+
+      if (
+        !element
+      ) {
+        return;
+      }
+
+      element.scrollIntoView({
+        behavior:
+          "smooth",
+
+        block:
+          "center",
+      });
+
+      const focusTimer =
+        window.setTimeout(
+          () => {
+            element.focus({
+              preventScroll:
+                true,
+            });
+          },
+          300
+        );
+
+      return () => {
+        window.clearTimeout(
+          focusTimer
+        );
+      };
+    },
+    [
+      errors,
+    ]
+  );
+
+  /*
+   * =========================
+   * RANGE
+   * =========================
+   */
+
   const range =
     useMemo(
       () =>
@@ -232,6 +347,12 @@ function TeacherCreateActivityPage() {
         form.difficulty,
       ]
     );
+
+  /*
+   * =========================
+   * UPDATE FIELD
+   * =========================
+   */
 
   const updateField = <
     K extends keyof ActivityForm
@@ -266,6 +387,12 @@ function TeacherCreateActivityPage() {
       ""
     );
   };
+
+  /*
+   * =========================
+   * VALIDATION
+   * =========================
+   */
 
   const validate =
     (): boolean => {
@@ -347,6 +474,12 @@ function TeacherCreateActivityPage() {
         0
       );
     };
+
+  /*
+   * =========================
+   * CREATE ACTIVITY
+   * =========================
+   */
 
   const handleCreate =
     async () => {
@@ -469,6 +602,12 @@ function TeacherCreateActivityPage() {
       }
     };
 
+  /*
+   * =========================
+   * LOADING
+   * =========================
+   */
+
   if (
     loadingAuth
   ) {
@@ -482,6 +621,12 @@ function TeacherCreateActivityPage() {
       </TeacherLayout>
     );
   }
+
+  /*
+   * =========================
+   * UI
+   * =========================
+   */
 
   return (
     <TeacherLayout>
@@ -540,6 +685,8 @@ function TeacherCreateActivityPage() {
 
         <div className="teacher-create-activity-grid">
 
+          {/* ACTIVITY TITLE */}
+
           <div className="teacher-create-activity-field full">
 
             <label htmlFor="activity-title">
@@ -555,6 +702,11 @@ function TeacherCreateActivityPage() {
               placeholder="Example: Addition within 10"
               value={
                 form.title
+              }
+              aria-invalid={
+                Boolean(
+                  errors.title
+                )
               }
               disabled={
                 saving
@@ -593,6 +745,8 @@ function TeacherCreateActivityPage() {
             </div>
 
           </div>
+
+          {/* DESCRIPTION */}
 
           <div className="teacher-create-activity-field full">
 
@@ -642,6 +796,8 @@ function TeacherCreateActivityPage() {
 
           </div>
 
+          {/* TOPIC */}
+
           <div className="teacher-create-activity-field">
 
             <label htmlFor="activity-topic">
@@ -652,6 +808,11 @@ function TeacherCreateActivityPage() {
               id="activity-topic"
               value={
                 form.topic
+              }
+              aria-invalid={
+                Boolean(
+                  errors.topic
+                )
               }
               disabled={
                 saving
@@ -689,6 +850,8 @@ function TeacherCreateActivityPage() {
 
           </div>
 
+          {/* GRADE */}
+
           <div className="teacher-create-activity-field">
 
             <label htmlFor="activity-grade">
@@ -699,6 +862,11 @@ function TeacherCreateActivityPage() {
               id="activity-grade"
               value={
                 form.grade
+              }
+              aria-invalid={
+                Boolean(
+                  errors.grade
+                )
               }
               disabled={
                 saving
@@ -731,6 +899,8 @@ function TeacherCreateActivityPage() {
 
           </div>
 
+          {/* DIFFICULTY */}
+
           <div className="teacher-create-activity-field">
 
             <label htmlFor="activity-difficulty">
@@ -741,6 +911,11 @@ function TeacherCreateActivityPage() {
               id="activity-difficulty"
               value={
                 form.difficulty
+              }
+              aria-invalid={
+                Boolean(
+                  errors.difficulty
+                )
               }
               disabled={
                 saving
@@ -768,7 +943,17 @@ function TeacherCreateActivityPage() {
               </option>
             </select>
 
+            {errors.difficulty && (
+              <small className="error">
+                {
+                  errors.difficulty
+                }
+              </small>
+            )}
+
           </div>
+
+          {/* QUESTION COUNT */}
 
           <div className="teacher-create-activity-field">
 
@@ -783,6 +968,11 @@ function TeacherCreateActivityPage() {
               max="100"
               value={
                 form.questionCount
+              }
+              aria-invalid={
+                Boolean(
+                  errors.questionCount
+                )
               }
               disabled={
                 saving
@@ -813,6 +1003,8 @@ function TeacherCreateActivityPage() {
 
         </div>
 
+        {/* QUESTION SOURCE */}
+
         <div className="teacher-create-source-section">
 
           <div className="teacher-create-source-heading">
@@ -834,7 +1026,13 @@ function TeacherCreateActivityPage() {
           <div className="teacher-create-source-options">
 
             <button
+              id="activity-question-source-generated"
               type="button"
+              aria-invalid={
+                Boolean(
+                  errors.questionSource
+                )
+              }
               className={
                 form.questionSource ===
                 "generated"
@@ -937,6 +1135,8 @@ function TeacherCreateActivityPage() {
 
         </div>
 
+        {/* NUMBER RANGE */}
+
         <div className="teacher-create-activity-range">
 
           <div>
@@ -968,6 +1168,8 @@ function TeacherCreateActivityPage() {
           </p>
 
         </div>
+
+        {/* SUMMARY */}
 
         <div className="teacher-create-activity-summary">
 
@@ -1063,6 +1265,8 @@ function TeacherCreateActivityPage() {
           </div>
 
         </div>
+
+        {/* ACTIONS */}
 
         <div className="teacher-create-activity-actions">
 

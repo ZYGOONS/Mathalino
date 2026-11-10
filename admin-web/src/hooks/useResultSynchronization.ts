@@ -8,8 +8,11 @@ import {
 
 import {
   collection,
+  doc,
   onSnapshot,
   query,
+  runTransaction,
+  serverTimestamp,
   where,
 } from "firebase/firestore";
 
@@ -67,6 +70,131 @@ function validResult(
   );
 }
 
+/*
+ * =========================
+ * CLEAR STALE LEARNER SESSION
+ * =========================
+ *
+ * A completed session must no longer
+ * remain as learner.activeSessionId.
+ *
+ * This also repairs old records where
+ * resultSynced is already true but the
+ * learner still points to the session.
+ */
+async function clearCompletedLearnerSession(
+  sessionId: string,
+  learnerId: string,
+  teacherId: string
+): Promise<void> {
+  if (
+    !sessionId ||
+    !learnerId ||
+    !teacherId
+  ) {
+    return;
+  }
+
+  await runTransaction(
+    db,
+    async (
+      transaction
+    ) => {
+      const sessionReference =
+        doc(
+          db,
+          "liveSessions",
+          sessionId
+        );
+
+      const learnerReference =
+        doc(
+          db,
+          "learners",
+          learnerId
+        );
+
+      const [
+        sessionSnapshot,
+        learnerSnapshot,
+      ] =
+        await Promise.all([
+          transaction.get(
+            sessionReference
+          ),
+
+          transaction.get(
+            learnerReference
+          ),
+        ]);
+
+      if (
+        !sessionSnapshot.exists() ||
+        !learnerSnapshot.exists()
+      ) {
+        return;
+      }
+
+      const sessionData =
+        sessionSnapshot.data();
+
+      const learnerData =
+        learnerSnapshot.data();
+
+      /*
+       * Safety:
+       * only the owning teacher may
+       * repair the learner.
+       */
+      if (
+        sessionData.teacherId !==
+          teacherId ||
+        learnerData.teacherId !==
+          teacherId
+      ) {
+        return;
+      }
+
+      /*
+       * Never clear a truly active
+       * learning session.
+       */
+      if (
+        sessionData.status ===
+        "active"
+      ) {
+        return;
+      }
+
+      /*
+       * Only clear if this learner is
+       * still pointing to this exact
+       * completed session.
+       *
+       * This prevents an old session
+       * from clearing a newer session.
+       */
+      if (
+        learnerData.activeSessionId !==
+        sessionId
+      ) {
+        return;
+      }
+
+      transaction.update(
+        learnerReference,
+        {
+          activeSessionId:
+            null,
+
+          updatedAt:
+            serverTimestamp(),
+        }
+      );
+    }
+  );
+}
+
 export function useResultSynchronization() {
   useEffect(
     () => {
@@ -87,6 +215,9 @@ export function useResultSynchronization() {
         null;
 
       const syncing =
+        new Set<string>();
+
+      const cleaning =
         new Set<string>();
 
       const clearRetry =
@@ -116,6 +247,105 @@ export function useResultSynchronization() {
           }
         };
 
+      const scheduleRetry =
+        (
+          token: number
+        ) => {
+          clearRetry();
+
+          retryTimer =
+            window.setTimeout(
+              () => {
+                if (
+                  token !==
+                    generation ||
+                  !currentTeacherId
+                ) {
+                  return;
+                }
+
+                startListener(
+                  currentTeacherId,
+                  token
+                );
+              },
+              RETRY_DELAY_MS
+            );
+        };
+
+      const repairCompletedSession =
+        (
+          sessionId: string,
+          learnerId: unknown,
+          teacherId: string,
+          token: number
+        ) => {
+          if (
+            typeof learnerId !==
+              "string" ||
+            !learnerId.trim()
+          ) {
+            return;
+          }
+
+          if (
+            cleaning.has(
+              sessionId
+            )
+          ) {
+            return;
+          }
+
+          cleaning.add(
+            sessionId
+          );
+
+          void clearCompletedLearnerSession(
+            sessionId,
+            learnerId,
+            teacherId
+          )
+            .then(
+              () => {
+                if (
+                  token !==
+                    generation
+                ) {
+                  return;
+                }
+
+                cleaning.delete(
+                  sessionId
+                );
+              }
+            )
+            .catch(
+              (
+                cleanupError
+              ) => {
+                if (
+                  token !==
+                    generation
+                ) {
+                  return;
+                }
+
+                console.error(
+                  `Mathalino session cleanup failed for ${sessionId}:`,
+                  cleanupError
+                );
+
+                cleaning.delete(
+                  sessionId
+                );
+
+                scheduleRetry(
+                  token
+                );
+              }
+            );
+        };
+
       const startListener = (
         teacherId: string,
         token: number
@@ -128,6 +358,7 @@ export function useResultSynchronization() {
               db,
               "liveSessions"
             ),
+
             where(
               "teacherId",
               "==",
@@ -138,6 +369,7 @@ export function useResultSynchronization() {
         unsubscribeSessions =
           onSnapshot(
             sessionsQuery,
+
             (
               snapshot
             ) => {
@@ -150,6 +382,46 @@ export function useResultSynchronization() {
                 return;
               }
 
+              /*
+               * =========================
+               * REPAIR COMPLETED SESSIONS
+               * =========================
+               *
+               * Run this for ALL completed
+               * sessions, including sessions
+               * whose results were already
+               * synchronized.
+               */
+              snapshot.docs
+                .filter(
+                  (
+                    sessionDocument
+                  ) =>
+                    sessionDocument.data()
+                      .status ===
+                    "completed"
+                )
+                .forEach(
+                  (
+                    sessionDocument
+                  ) => {
+                    const data =
+                      sessionDocument.data();
+
+                    repairCompletedSession(
+                      sessionDocument.id,
+                      data.learnerId,
+                      teacherId,
+                      token
+                    );
+                  }
+                );
+
+              /*
+               * =========================
+               * RESULT SYNCHRONIZATION
+               * =========================
+               */
               snapshot.docs
                 .filter(
                   (
@@ -190,11 +462,13 @@ export function useResultSynchronization() {
                     const total =
                       data.totalQuestions;
 
+                    const learnerId =
+                      data.learnerId;
+
                     /*
                      * Same recovery gate
                      * as Android.
                      */
-
                     if (
                       !validResult(
                         assignmentId,
@@ -229,7 +503,7 @@ export function useResultSynchronization() {
                       teacherId
                     )
                       .then(
-                        () => {
+                        async () => {
                           if (
                             token !==
                               generation ||
@@ -239,18 +513,35 @@ export function useResultSynchronization() {
                             return;
                           }
 
+                          /*
+                           * Make sure the learner
+                           * is released immediately
+                           * after result sync.
+                           */
+                          if (
+                            typeof learnerId ===
+                              "string" &&
+                            learnerId
+                          ) {
+                            await clearCompletedLearnerSession(
+                              sessionDocument.id,
+                              learnerId,
+                              teacherId
+                            );
+                          }
+
                           syncing.delete(
                             sessionDocument.id
                           );
 
                           console.info(
-                            "Mathalino: Learner results saved. Board released."
+                            "Mathalino: Learner results saved. Learner and board released."
                           );
                         }
                       )
                       .catch(
                         (
-                          error
+                          syncError
                         ) => {
                           if (
                             token !==
@@ -261,77 +552,44 @@ export function useResultSynchronization() {
 
                           console.error(
                             `Mathalino result sync failed for session ${sessionDocument.id}:`,
-                            error
+                            syncError
                           );
 
                           syncing.delete(
                             sessionDocument.id
                           );
 
-                          clearRetry();
-
                           console.warn(
                             "Mathalino: Results pending. Retrying in 15 seconds."
                           );
 
-                          retryTimer =
-                            window.setTimeout(
-                              () => {
-                                if (
-                                  token !==
-                                    generation ||
-                                  !currentTeacherId
-                                ) {
-                                  return;
-                                }
-
-                                startListener(
-                                  currentTeacherId,
-                                  token
-                                );
-                              },
-                              RETRY_DELAY_MS
-                            );
+                          scheduleRetry(
+                            token
+                          );
                         }
                       );
                   }
                 );
             },
+
             (
-              error
+              listenerError
             ) => {
               if (
                 token !==
-                generation
+                  generation
               ) {
                 return;
               }
 
               console.error(
                 "Mathalino: Could not read completed sessions:",
-                error
+                listenerError
               );
 
-              clearRetry();
-
-              retryTimer =
-                window.setTimeout(
-                  () => {
-                    if (
-                      token !==
-                        generation ||
-                      !currentTeacherId
-                    ) {
-                      return;
-                    }
-
-                    startListener(
-                      currentTeacherId,
-                      token
-                    );
-                  },
-                  RETRY_DELAY_MS
-                );
+              scheduleRetry(
+                token
+              );
             }
           );
       };
@@ -354,11 +612,15 @@ export function useResultSynchronization() {
 
             syncing.clear();
 
+            cleaning.clear();
+
             currentTeacherId =
               user?.uid ??
               null;
 
-            if (!user) {
+            if (
+              !user
+            ) {
               return;
             }
 
@@ -381,6 +643,8 @@ export function useResultSynchronization() {
         stopListener();
 
         syncing.clear();
+
+        cleaning.clear();
 
         unsubscribeAuth();
       };

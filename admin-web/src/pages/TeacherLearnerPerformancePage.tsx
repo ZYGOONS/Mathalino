@@ -38,12 +38,6 @@ import {
 
 import "./TeacherLearnerPerformancePage.css";
 
-/*
- * =========================
- * TYPES
- * =========================
- */
-
 interface Learner {
   id: string;
 
@@ -100,12 +94,6 @@ const SUPPORTED_TOPICS = [
   "Addition",
   "Subtraction",
 ];
-
-/*
- * =========================
- * HELPERS
- * =========================
- */
 
 function masteryLevel(
   percentage: number
@@ -356,12 +344,6 @@ function recommendationFromData(
   };
 }
 
-/*
- * =========================
- * PAGE
- * =========================
- */
-
 function TeacherLearnerPerformancePage() {
   const navigate =
     useNavigate();
@@ -440,12 +422,6 @@ function TeacherLearnerPerformancePage() {
     setSuccess,
   ] =
     useState("");
-
-  /*
-   * =========================
-   * LOAD
-   * =========================
-   */
 
   useEffect(() => {
     if (!learnerId) {
@@ -530,10 +506,6 @@ function TeacherLearnerPerformancePage() {
                 learnerData.section ??
                 "",
             });
-
-            /*
-             * Assignments
-             */
 
             const assignmentsQuery =
               query(
@@ -656,10 +628,6 @@ function TeacherLearnerPerformancePage() {
                 }
               );
 
-            /*
-             * Recommendations
-             */
-
             unsubscribeRecommendations =
               onSnapshot(
                 collection(
@@ -705,7 +673,7 @@ function TeacherLearnerPerformancePage() {
                   );
 
                   setError(
-                    "Completed results are available, but recommendations could not be loaded."
+                    "Results loaded, but recommendations could not be loaded."
                   );
                 }
               );
@@ -743,11 +711,6 @@ function TeacherLearnerPerformancePage() {
     navigate,
   ]);
 
-  /*
-   * Close open recommendation
-   * disclosures when topic changes.
-   */
-
   useEffect(() => {
     setPreviewOpen(
       false
@@ -767,12 +730,6 @@ function TeacherLearnerPerformancePage() {
   }, [
     selectedTopic,
   ]);
-
-  /*
-   * =========================
-   * PERFORMANCE
-   * =========================
-   */
 
   const completedAssignments =
     useMemo(
@@ -921,12 +878,6 @@ function TeacherLearnerPerformancePage() {
         "pending"
     ).length;
 
-  /*
-   * =========================
-   * REVIEW
-   * =========================
-   */
-
   const handleReview =
     async (
       decision:
@@ -945,7 +896,7 @@ function TeacherLearnerPerformancePage() {
         !previewOpen
       ) {
         setError(
-          "Preview the recommendation questions before approving."
+          "Preview the questions before approving."
         );
 
         return;
@@ -974,7 +925,7 @@ function TeacherLearnerPerformancePage() {
           "approved"
         ) {
           setSuccess(
-            "Recommendation approved. The activity is now assigned to this learner."
+            "Approved and assigned."
           );
         } else {
           setSuccess(
@@ -1002,12 +953,6 @@ function TeacherLearnerPerformancePage() {
       }
     };
 
-  /*
-   * =========================
-   * LOADING
-   * =========================
-   */
-
   if (
     loading
   ) {
@@ -1015,18 +960,12 @@ function TeacherLearnerPerformancePage() {
       <TeacherLayout>
 
         <div className="teacher-performance-loading">
-          Loading learner performance...
+          Loading performance...
         </div>
 
       </TeacherLayout>
     );
   }
-
-  /*
-   * =========================
-   * UI
-   * =========================
-   */
 
   return (
     <TeacherLayout>
@@ -1088,10 +1027,6 @@ function TeacherLearnerPerformancePage() {
         </div>
       )}
 
-      {/* =====================
-          OVERALL
-          ===================== */}
-
       <section className="teacher-performance-overall">
 
         <span>
@@ -1108,15 +1043,11 @@ function TeacherLearnerPerformancePage() {
         <p>
           {overallPercentage ===
           null
-            ? "Complete an activity to begin measuring mastery."
+            ? "Complete an activity to see mastery."
             : `${overallLevel} · ${attemptedTopics} of ${SUPPORTED_TOPICS.length} topics attempted`}
         </p>
 
       </section>
-
-      {/* =====================
-          HISTORY / RESULTS
-          ===================== */}
 
       <div
         style={{
@@ -1134,7 +1065,7 @@ function TeacherLearnerPerformancePage() {
             )
           }
         >
-          View recommendation history
+          Recommendation history
         </button>
 
         <button
@@ -1146,24 +1077,19 @@ function TeacherLearnerPerformancePage() {
             )
           }
         >
-          View detailed session results
+          View results
         </button>
 
       </div>
 
-      {/* =====================
-          TOPIC MASTERY
-          ===================== */}
-
       <div className="teacher-performance-section-heading">
 
         <h3>
-          Topic Mastery
+          Results
         </h3>
 
         <p>
-          Average mastery across completed
-          activities.
+          Average across completed activities.
         </p>
 
       </div>
@@ -1217,21 +1143,17 @@ function TeacherLearnerPerformancePage() {
 
       </section>
 
-      {/* =====================
-          RECOMMENDATION
-          ===================== */}
-
       <div className="teacher-performance-section-heading recommendation">
 
         <div>
 
           <h3>
-            Adaptive Recommendation
+            Next step
           </h3>
 
           <p>
             {pendingRecommendations}{" "}
-            pending teacher{" "}
+            pending{" "}
             {pendingRecommendations ===
             1
               ? "review"
@@ -1275,8 +1197,7 @@ function TeacherLearnerPerformancePage() {
       {!currentRecommendation && (
         <section className="teacher-performance-empty-card">
 
-          No recommendation is available
-          for {selectedTopic} yet.
+          No next step for {selectedTopic} yet.
 
         </section>
       )}
@@ -1330,8 +1251,7 @@ function TeacherLearnerPerformancePage() {
             "approved" && (
             <div className="teacher-performance-assigned-notice">
 
-              Recommendation approved and
-              assigned to this learner.
+              Approved and assigned.
 
             </div>
           )}
@@ -1340,13 +1260,10 @@ function TeacherLearnerPerformancePage() {
             "dismissed" && (
             <div className="teacher-performance-assigned-notice">
 
-              This recommendation was
-              dismissed.
+              Dismissed.
 
             </div>
           )}
-
-          {/* PREVIEW */}
 
           <div className="teacher-performance-disclosure">
 
@@ -1359,8 +1276,8 @@ function TeacherLearnerPerformancePage() {
               }
             >
               {previewOpen
-                ? "Hide question preview"
-                : "Preview recommended questions"}
+                ? "Hide questions"
+                : "Preview questions"}
             </button>
 
             {previewOpen && (
@@ -1370,8 +1287,7 @@ function TeacherLearnerPerformancePage() {
                   0 && (
                   <div className="teacher-performance-preview-missing">
 
-                    Question preview is
-                    unavailable.
+                    Question preview unavailable.
 
                   </div>
                 )}
@@ -1421,8 +1337,6 @@ function TeacherLearnerPerformancePage() {
 
           </div>
 
-          {/* WHY */}
-
           <div className="teacher-performance-disclosure">
 
             <button
@@ -1434,8 +1348,8 @@ function TeacherLearnerPerformancePage() {
               }
             >
               {whyOpen
-                ? "Hide recommendation evidence"
-                : "Why was this recommended?"}
+                ? "Hide details"
+                : "Why this?"}
             </button>
 
             {whyOpen && (
@@ -1448,7 +1362,7 @@ function TeacherLearnerPerformancePage() {
                 </p>
 
                 <p>
-                  Current mastery:{" "}
+                  Mastery:{" "}
                   {
                     currentRecommendation.masteryPercent
                   }
@@ -1459,7 +1373,7 @@ function TeacherLearnerPerformancePage() {
                 </p>
 
                 <p>
-                  Current setting:{" "}
+                  Current:{" "}
                   {capitalized(
                     currentRecommendation.currentDifficulty
                   )}
@@ -1477,8 +1391,6 @@ function TeacherLearnerPerformancePage() {
             )}
 
           </div>
-
-          {/* REVIEW */}
 
           {currentRecommendation.status ===
             "pending" && (
@@ -1524,14 +1436,10 @@ function TeacherLearnerPerformancePage() {
         </section>
       )}
 
-      {/* =====================
-          ACTIVITY HISTORY
-          ===================== */}
-
       <div className="teacher-performance-section-heading history">
 
         <h3>
-          Activity History
+          History
         </h3>
 
         <p>

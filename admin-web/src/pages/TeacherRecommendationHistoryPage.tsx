@@ -52,7 +52,10 @@ interface RecommendationHistoryRecord {
 
   topic: string;
 
-  masteryPercent: number | null;
+  masteryPercent:
+    | number
+    | null;
+
   masteryLevel: string;
 
   currentDifficulty: string;
@@ -105,12 +108,6 @@ interface Assignment {
     | Timestamp
     | null;
 }
-
-/*
- * =========================
- * HELPERS
- * =========================
- */
 
 function fullName(
   learner:
@@ -176,11 +173,10 @@ function statusLabel(
       return "Canceled";
 
     default:
-      return status
-        .replace(
-          /_/g,
-          " "
-        );
+      return status.replace(
+        /_/g,
+        " "
+      );
   }
 }
 
@@ -194,7 +190,7 @@ function formatDateTime(
 
   return timestamp
     .toDate()
-    .toLocaleString(
+    .toLocaleDateString(
       "en-US",
       {
         month:
@@ -205,12 +201,6 @@ function formatDateTime(
 
         year:
           "numeric",
-
-        hour:
-          "numeric",
-
-        minute:
-          "2-digit",
       }
     );
 }
@@ -219,13 +209,13 @@ function friendlyText(
   value: string
 ): string {
   if (!value) {
-    return "No additional information was recorded.";
+    return "No details recorded.";
   }
 
   return value
     .replace(
       /More evidence is needed:/gi,
-      "More practice is needed:"
+      "More practice needed:"
     )
     .replace(
       /Latest source session:/gi,
@@ -233,11 +223,11 @@ function friendlyText(
     )
     .replace(
       /Latest-session first-attempt accuracy/gi,
-      "Correct on the first try in the last activity"
+      "First-try accuracy"
     )
     .replace(
       /multiple attempts/gi,
-      "more than one try"
+      "retries"
     )
     .replace(
       /first attempt/gi,
@@ -297,12 +287,6 @@ function historyStage(
   return "Pending";
 }
 
-/*
- * =========================
- * PAGE
- * =========================
- */
-
 function TeacherRecommendationHistoryPage() {
   const navigate =
     useNavigate();
@@ -355,12 +339,6 @@ function TeacherRecommendationHistoryPage() {
     setError,
   ] =
     useState("");
-
-  /*
-   * =========================
-   * LOAD DATA
-   * =========================
-   */
 
   useEffect(() => {
     if (!learnerId) {
@@ -444,10 +422,6 @@ function TeacherRecommendationHistoryPage() {
                 learnerData.section ??
                 "",
             });
-
-            /*
-             * Recommendation History
-             */
 
             unsubscribeHistory =
               onSnapshot(
@@ -627,10 +601,6 @@ function TeacherRecommendationHistoryPage() {
                 }
               );
 
-            /*
-             * Learner Assignments
-             */
-
             const assignmentsQuery =
               query(
                 collection(
@@ -767,12 +737,6 @@ function TeacherRecommendationHistoryPage() {
     navigate,
   ]);
 
-  /*
-   * =========================
-   * ASSIGNMENT LOOKUP
-   * =========================
-   */
-
   const assignmentsById =
     useMemo(
       () => {
@@ -835,12 +799,6 @@ function TeacherRecommendationHistoryPage() {
   const loading =
     !historyLoaded ||
     !assignmentsLoaded;
-
-  /*
-   * =========================
-   * UI
-   * =========================
-   */
 
   return (
     <TeacherLayout>
@@ -919,9 +877,7 @@ function TeacherRecommendationHistoryPage() {
             </h3>
 
             <p>
-              Recommendations will appear
-              here after the teacher
-              approves or dismisses them.
+              Approved or dismissed recommendations will appear here.
             </p>
 
           </section>
@@ -953,8 +909,6 @@ function TeacherRecommendationHistoryPage() {
                     className="teacher-recommendation-history-card"
                   >
 
-                    {/* TOP */}
-
                     <div className="teacher-recommendation-history-card-top">
 
                       <div>
@@ -983,8 +937,6 @@ function TeacherRecommendationHistoryPage() {
                       </span>
 
                     </div>
-
-                    {/* DATES */}
 
                     <div className="teacher-recommendation-history-dates">
 
@@ -1018,18 +970,16 @@ function TeacherRecommendationHistoryPage() {
 
                     </div>
 
-                    {/* MASTERY */}
-
                     <section className="teacher-recommendation-history-original">
 
                       <span>
-                        PERFORMANCE AT TIME OF RECOMMENDATION
+                        RESULTS
                       </span>
 
                       <strong>
                         {record.masteryPercent ===
                         null
-                          ? "Mastery unavailable"
+                          ? "No mastery data"
                           : `${record.masteryPercent}% mastery`}
 
                         {record.masteryLevel
@@ -1039,12 +989,10 @@ function TeacherRecommendationHistoryPage() {
 
                     </section>
 
-                    {/* CURRENT SETTINGS */}
-
                     <section className="teacher-recommendation-history-original">
 
                       <span>
-                        CURRENT SETTINGS
+                        CURRENT
                       </span>
 
                       <strong>
@@ -1063,12 +1011,10 @@ function TeacherRecommendationHistoryPage() {
 
                     </section>
 
-                    {/* RECOMMENDED */}
-
                     <section className="teacher-recommendation-history-recommendation">
 
                       <span>
-                        RECOMMENDED SETTINGS
+                        NEXT STEP
                       </span>
 
                       <strong>
@@ -1092,14 +1038,12 @@ function TeacherRecommendationHistoryPage() {
 
                     </section>
 
-                    {/* EVIDENCE / REASON */}
-
                     <div className="teacher-recommendation-history-content">
 
                       <section>
 
                         <span>
-                          ACTIVITY RESULTS
+                          RESULTS
                         </span>
 
                         <p>
@@ -1113,7 +1057,7 @@ function TeacherRecommendationHistoryPage() {
                       <section>
 
                         <span>
-                          RECOMMENDED NEXT STEP
+                          NEXT STEP
                         </span>
 
                         <p>
@@ -1126,8 +1070,6 @@ function TeacherRecommendationHistoryPage() {
 
                     </div>
 
-                    {/* ASSIGNMENT */}
-
                     <div className="teacher-recommendation-history-linked">
 
                       <span className="teacher-recommendation-history-linked-heading">
@@ -1138,8 +1080,8 @@ function TeacherRecommendationHistoryPage() {
                         <div className="teacher-recommendation-history-no-assignment">
                           {record.status ===
                           "dismissed"
-                            ? "This recommendation was dismissed, so no activity was assigned."
-                            : "No linked assignment was found."}
+                            ? "Dismissed. No activity was assigned."
+                            : "No linked assignment."}
                         </div>
                       )}
 
@@ -1202,7 +1144,7 @@ function TeacherRecommendationHistoryPage() {
                           >
                             {assignment.status ===
                             "completed"
-                              ? "View session results"
+                              ? "View results"
                               : "View assignment"}
                           </button>
 

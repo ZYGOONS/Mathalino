@@ -47,7 +47,10 @@
 
   gap: 7px;
 
-  margin: 0 0 40px;
+  margin:
+    0
+    0
+    40px;
 
   padding: 0;
 
@@ -83,7 +86,10 @@
 
   display: block;
 
-  flex: 0 0 auto;
+  flex:
+    0
+    0
+    auto;
 
   object-fit: contain;
   object-position: center;
@@ -119,7 +125,10 @@
 }
 
 .teacher-layout-brand p {
-  margin: 6px 0 0;
+  margin:
+    6px
+    0
+    0;
 
   color: #71838b;
 
@@ -145,7 +154,9 @@
 .teacher-layout-nav-item {
   width: 100%;
 
-  padding: 11px 14px;
+  padding:
+    11px
+    14px;
 
   border: none;
   border-radius: 12px;
@@ -188,10 +199,14 @@
 .teacher-layout-logout {
   margin-top: auto;
 
-  padding: 10px 16px;
+  padding:
+    10px
+    16px;
 
   border:
-    1px solid #bdd1cd;
+    1px
+    solid
+    #bdd1cd;
 
   border-radius: 20px;
 
@@ -230,12 +245,199 @@
 }
 
 /* =========================
+   LOGOUT MODAL
+   ========================= */
+
+.teacher-layout-modal-backdrop {
+  position: fixed;
+
+  inset: 0;
+
+  z-index: 2000;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  box-sizing: border-box;
+
+  padding: 20px;
+
+  background:
+    rgba(
+      16,
+      45,
+      60,
+      0.38
+    );
+
+  backdrop-filter:
+    blur(
+      2px
+    );
+}
+
+.teacher-layout-logout-modal {
+  width: 100%;
+  max-width: 390px;
+
+  box-sizing: border-box;
+
+  padding:
+    27px
+    25px
+    24px;
+
+  border:
+    1px
+    solid
+    #d7e2df;
+
+  border-radius: 18px;
+
+  background: #ffffff;
+
+  text-align: center;
+
+  box-shadow:
+    0
+    20px
+    55px
+    rgba(
+      16,
+      45,
+      60,
+      0.18
+    );
+}
+
+.teacher-layout-logout-modal-icon {
+  width: 46px;
+  height: 46px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  margin:
+    0
+    auto
+    14px;
+
+  border-radius: 50%;
+
+  background: #eef7f5;
+
+  color: #007d72;
+
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.teacher-layout-logout-modal h2 {
+  margin: 0;
+
+  color: #153844;
+
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.teacher-layout-logout-modal p {
+  margin:
+    8px
+    0
+    0;
+
+  color: #71838b;
+
+  font-size: 12px;
+
+  line-height: 1.55;
+}
+
+.teacher-layout-logout-modal-actions {
+  display: flex;
+  justify-content: center;
+
+  gap: 9px;
+
+  margin-top: 22px;
+
+  padding-top: 18px;
+
+  border-top:
+    1px
+    solid
+    #e4ecea;
+}
+
+.teacher-layout-logout-cancel,
+.teacher-layout-logout-confirm {
+  min-width: 105px;
+  min-height: 40px;
+
+  padding:
+    0
+    18px;
+
+  border-radius: 20px;
+
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-layout-logout-cancel {
+  border:
+    1px
+    solid
+    #cbd9d6;
+
+  background: #ffffff;
+
+  color: #53666b;
+}
+
+.teacher-layout-logout-cancel:hover:not(:disabled) {
+  background: #f5f8f7;
+}
+
+.teacher-layout-logout-confirm {
+  border:
+    1px
+    solid
+    #007d72;
+
+  background: #007d72;
+
+  color: #ffffff;
+}
+
+.teacher-layout-logout-confirm:hover:not(:disabled) {
+  border-color: #006d64;
+
+  background: #006d64;
+}
+
+.teacher-layout-logout-cancel:disabled,
+.teacher-layout-logout-confirm:disabled {
+  opacity: 0.55;
+
+  cursor: not-allowed;
+}
+
+/* =========================
    ACCESSIBILITY
    ========================= */
 
 .teacher-layout-brand:focus-visible,
 .teacher-layout-nav-item:focus-visible,
-.teacher-layout-logout:focus-visible {
+.teacher-layout-logout:focus-visible,
+.teacher-layout-logout-cancel:focus-visible,
+.teacher-layout-logout-confirm:focus-visible {
   outline:
     3px solid
     rgba(
@@ -262,13 +464,28 @@
   }
 
   .teacher-layout-content {
-    padding: 28px 22px;
+    padding:
+      28px
+      22px;
   }
 }
 
 @media (max-width: 650px) {
   .teacher-layout-content {
-    padding: 22px 16px;
+    padding:
+      22px
+      16px;
+  }
+}
+
+@media (max-width: 450px) {
+  .teacher-layout-logout-modal-actions {
+    flex-direction: column;
+  }
+
+  .teacher-layout-logout-cancel,
+  .teacher-layout-logout-confirm {
+    width: 100%;
   }
 }
 
@@ -278,7 +495,9 @@
 ) {
   .teacher-layout-brand,
   .teacher-layout-nav-item,
-  .teacher-layout-logout {
+  .teacher-layout-logout,
+  .teacher-layout-logout-cancel,
+  .teacher-layout-logout-confirm {
     transition: none;
   }
 }

@@ -44,14 +44,61 @@
    ========================= */
 
 .accounts-header {
-  display: flex;
+  display: block;
 
-  align-items: flex-start;
-  justify-content: space-between;
+  margin-bottom: 30px;
+}
 
-  gap: 24px;
+/* Seamless navigation */
 
-  margin-bottom: 34px;
+.accounts-back-button {
+  display: inline-flex;
+
+  align-items: center;
+
+  gap: 7px;
+
+  margin: 0 0 18px;
+
+  padding: 0;
+
+  border: none;
+
+  background: transparent;
+
+  color: #007d72;
+
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 750;
+
+  cursor: pointer;
+
+  transition:
+    color 0.2s ease;
+}
+
+.accounts-back-button:hover {
+  color: #005f57;
+}
+
+.accounts-back-arrow {
+  display: inline-flex;
+
+  align-items: center;
+  justify-content: center;
+
+  font-size: 16px;
+
+  line-height: 1;
+
+  transition:
+    transform 0.2s ease;
+}
+
+.accounts-back-button:hover
+  .accounts-back-arrow {
+  transform: translateX(-2px);
 }
 
 .accounts-eyebrow {
@@ -78,35 +125,14 @@
   line-height: 1.2;
 }
 
-/* Back button */
+.accounts-description {
+  margin: 8px 0 0;
 
-.accounts-back-button {
-  min-width: 72px;
-  height: 40px;
+  color: #697f87;
 
-  padding: 0 20px;
-
-  border: 1px solid #bad1cc;
-  border-radius: 22px;
-
-  background: #ffffff;
-  color: #006e65;
-
-  font-family: inherit;
   font-size: 13px;
-  font-weight: 700;
 
-  cursor: pointer;
-
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.accounts-back-button:hover {
-  background: #f2f8f6;
-
-  border-color: #8fb7b0;
+  line-height: 1.6;
 }
 
 /* =========================
@@ -167,6 +193,273 @@
 }
 
 /* =========================
+   SEARCH + SORT
+   ========================= */
+
+.accounts-tools {
+  display: flex;
+
+  align-items: flex-end;
+  justify-content: space-between;
+
+  gap: 14px;
+
+  margin-bottom: 14px;
+}
+
+.accounts-search {
+  position: relative;
+
+  flex: 1;
+
+  max-width: 440px;
+}
+
+.accounts-search input {
+  width: 100%;
+  height: 42px;
+
+  padding:
+    0 42px
+    0 40px;
+
+  border:
+    1px solid #cadbd7;
+
+  border-radius: 12px;
+
+  outline: none;
+
+  background: #ffffff;
+
+  color: #153844;
+
+  font-family: inherit;
+  font-size: 13px;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+
+.accounts-search input::placeholder {
+  color: #8a9a9e;
+}
+
+.accounts-search input:hover {
+  border-color: #acc8c2;
+}
+
+.accounts-search input:focus {
+  border-color: #72aaa2;
+
+  box-shadow:
+    0 0 0 3px
+      rgba(0, 125, 114, 0.08);
+}
+
+.accounts-search-icon {
+  position: absolute;
+
+  top: 50%;
+  left: 14px;
+
+  width: 16px;
+  height: 16px;
+
+  transform:
+    translateY(-50%);
+
+  stroke: #748a8f;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  pointer-events: none;
+}
+
+.accounts-search-clear {
+  position: absolute;
+
+  top: 50%;
+  right: 11px;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  width: 26px;
+  height: 26px;
+
+  padding: 0;
+
+  transform:
+    translateY(-50%);
+
+  border: none;
+  border-radius: 50%;
+
+  background: transparent;
+
+  color: #7b8e92;
+
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 400;
+
+  line-height: 1;
+
+  cursor: pointer;
+}
+
+.accounts-search-clear:hover {
+  background: #eef5f3;
+
+  color: #006e65;
+}
+
+/* Sort */
+
+.accounts-sort {
+  display: flex;
+
+  align-items: center;
+
+  gap: 9px;
+
+  flex-shrink: 0;
+}
+
+.accounts-sort label {
+  color: #6e8187;
+
+  font-size: 11px;
+  font-weight: 750;
+
+  white-space: nowrap;
+}
+
+.accounts-sort-select-wrapper {
+  position: relative;
+}
+
+.accounts-sort select {
+  min-width: 164px;
+  height: 42px;
+
+  padding:
+    0 38px
+    0 14px;
+
+  appearance: none;
+  -webkit-appearance: none;
+
+  border:
+    1px solid #cadbd7;
+
+  border-radius: 12px;
+
+  outline: none;
+
+  background: #ffffff;
+
+  color: #294951;
+
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+
+  cursor: pointer;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+
+.accounts-sort select:hover {
+  border-color: #acc8c2;
+
+  background: #fbfdfd;
+}
+
+.accounts-sort select:focus {
+  border-color: #72aaa2;
+
+  box-shadow:
+    0 0 0 3px
+      rgba(0, 125, 114, 0.08);
+}
+
+.accounts-sort-chevron {
+  position: absolute;
+
+  top: 50%;
+  right: 13px;
+
+  width: 15px;
+  height: 15px;
+
+  transform:
+    translateY(-50%);
+
+  fill: none;
+  stroke: #607a80;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  pointer-events: none;
+}
+
+/* =========================
+   RESULTS SUMMARY
+   ========================= */
+
+.accounts-results-summary {
+  display: flex;
+
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 16px;
+
+  min-height: 25px;
+
+  margin-bottom: 3px;
+
+  color: #7b8c91;
+
+  font-size: 11px;
+}
+
+.accounts-results-summary span {
+  font-weight: 650;
+}
+
+.accounts-results-summary button {
+  padding: 0;
+
+  border: none;
+
+  background: transparent;
+
+  color: #007d72;
+
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.accounts-results-summary button:hover {
+  text-decoration: underline;
+}
+
+/* =========================
    TABLE
    ========================= */
 
@@ -217,6 +510,15 @@
 .accounts-table
   td:not(:last-child) {
   padding-right: 22px;
+}
+
+.accounts-table tbody tr {
+  transition:
+    background 0.16s ease;
+}
+
+.accounts-table tbody tr:hover {
+  background: #fbfdfc;
 }
 
 .account-name {
@@ -280,6 +582,9 @@
   cursor: pointer;
 
   white-space: nowrap;
+
+  transition:
+    color 0.2s ease;
 }
 
 .account-details-button:hover {
@@ -307,7 +612,7 @@
 }
 
 .accounts-empty {
-  padding: 36px 20px !important;
+  padding: 42px 20px !important;
 
   color: #65787e;
 
@@ -320,12 +625,17 @@
 
 .accounts-tab:focus-visible,
 .accounts-back-button:focus-visible,
-.account-details-button:focus-visible {
+.account-details-button:focus-visible,
+.accounts-search-clear:focus-visible,
+.accounts-results-summary
+  button:focus-visible {
   outline:
     3px solid
     rgba(0, 125, 114, 0.18);
 
-  outline-offset: 2px;
+  outline-offset: 3px;
+
+  border-radius: 6px;
 }
 
 /* =========================
@@ -353,11 +663,33 @@
   }
 
   .accounts-header {
-    margin-bottom: 26px;
+    margin-bottom: 25px;
   }
 
   .accounts-header h1 {
     font-size: 24px;
+  }
+
+  .accounts-tools {
+    align-items: stretch;
+
+    flex-direction: column;
+  }
+
+  .accounts-search {
+    max-width: none;
+  }
+
+  .accounts-sort {
+    justify-content: space-between;
+  }
+
+  .accounts-sort-select-wrapper {
+    flex: 1;
+  }
+
+  .accounts-sort select {
+    width: 100%;
   }
 
   .accounts-table {
@@ -366,10 +698,6 @@
 }
 
 @media (max-width: 520px) {
-  .accounts-header {
-    align-items: center;
-  }
-
   .accounts-eyebrow {
     font-size: 9px;
   }
@@ -383,10 +711,26 @@
   }
 
   .accounts-back-button {
-    min-width: 64px;
+    font-size: 11px;
+  }
 
-    padding: 0 15px;
+  .accounts-sort {
+    align-items: stretch;
 
-    font-size: 12px;
+    flex-direction: column;
+
+    gap: 6px;
+  }
+
+  .accounts-sort label {
+    padding-left: 2px;
+  }
+
+  .accounts-results-summary {
+    align-items: flex-start;
+
+    flex-direction: column;
+
+    gap: 5px;
   }
 }

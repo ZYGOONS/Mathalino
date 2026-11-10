@@ -1,5 +1,13 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import {
+  useNavigate,
+} from "react-router";
+
 import {
   collection,
   getDocs,
@@ -9,62 +17,181 @@ import {
   type Timestamp,
 } from "firebase/firestore";
 
-import { db } from "../firebase/firebase";
+import {
+  db,
+} from "../firebase/firebase";
+
 import "./UserAccountsPage.css";
 
-type UserTab = "Learners" | "Teachers" | "Guardians";
+type UserTab =
+  | "Learners"
+  | "Teachers"
+  | "Guardians";
+
+type SortOption =
+  | "newest"
+  | "oldest"
+  | "name-asc"
+  | "name-desc"
+  | "active-first"
+  | "inactive-first";
 
 interface AccountRow {
   id: string;
+
   name: string;
+
   email: string;
+
   school: string;
+
   status: string;
+
   registered: string;
+
+  registeredAtMillis: number;
 }
 
-function formatTimestamp(value: unknown): string {
-  if (!value) {
+/* =========================
+   TIMESTAMP
+   ========================= */
+
+function formatTimestamp(
+  value: unknown
+): string {
+  if (
+    !value
+  ) {
     return "—";
   }
 
-  const timestamp = value as Timestamp;
+  const timestamp =
+    value as Timestamp;
 
-  if (typeof timestamp?.toDate === "function") {
-    return timestamp.toDate().toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+  if (
+    typeof timestamp?.toDate ===
+    "function"
+  ) {
+    return timestamp
+      .toDate()
+      .toLocaleDateString(
+        "en-US",
+        {
+          year:
+            "numeric",
+
+          month:
+            "short",
+
+          day:
+            "numeric",
+        }
+      );
   }
 
   return "—";
 }
 
-function getDisplayName(data: DocumentData): string {
-  if (data.fullName) {
-    return data.fullName;
+function timestampMillis(
+  value: unknown
+): number {
+  if (
+    !value
+  ) {
+    return 0;
   }
 
-  if (data.displayName) {
-    return data.displayName;
+  const timestamp =
+    value as Timestamp;
+
+  if (
+    typeof timestamp?.toMillis ===
+    "function"
+  ) {
+    return timestamp.toMillis();
   }
 
-  const name = [
-    data.firstName,
-    data.middleInitial,
-    data.lastName,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  if (
+    typeof timestamp?.toDate ===
+    "function"
+  ) {
+    return timestamp
+      .toDate()
+      .getTime();
+  }
 
-  return name || "Unnamed User";
+  return 0;
 }
 
-function renderStatus(status: string) {
-  const normalizedStatus = status.toLowerCase();
+/* =========================
+   DISPLAY NAME
+   ========================= */
 
-  if (normalizedStatus === "active") {
+function getDisplayName(
+  data: DocumentData
+): string {
+  if (
+    typeof data.fullName ===
+      "string" &&
+    data.fullName.trim()
+  ) {
+    return data.fullName.trim();
+  }
+
+  if (
+    typeof data.displayName ===
+      "string" &&
+    data.displayName.trim()
+  ) {
+    return data.displayName.trim();
+  }
+
+  const name =
+    [
+      data.firstName,
+      data.middleInitial,
+      data.lastName,
+    ]
+      .filter(
+        Boolean
+      )
+      .join(
+        " "
+      )
+      .trim();
+
+  return (
+    name ||
+    "Unnamed User"
+  );
+}
+
+/* =========================
+   STATUS
+   ========================= */
+
+function normalizeStatus(
+  value: unknown
+): string {
+  return String(
+    value ?? ""
+  )
+    .trim()
+    .toLowerCase();
+}
+
+function renderStatus(
+  status: string
+) {
+  const normalizedStatus =
+    normalizeStatus(
+      status
+    );
+
+  if (
+    normalizedStatus ===
+    "active"
+  ) {
     return (
       <span className="account-status account-status-active">
         Active
@@ -72,7 +199,10 @@ function renderStatus(status: string) {
     );
   }
 
-  if (normalizedStatus === "inactive") {
+  if (
+    normalizedStatus ===
+    "inactive"
+  ) {
     return (
       <span className="account-status account-status-inactive">
         Inactive
@@ -80,281 +210,786 @@ function renderStatus(status: string) {
     );
   }
 
-  return <span className="account-muted">—</span>;
+  return (
+    <span className="account-muted">
+      —
+    </span>
+  );
 }
 
+/* =========================
+   PAGE
+   ========================= */
+
 function UserAccountsPage() {
-  const navigate = useNavigate();
+  const navigate =
+    useNavigate();
 
-  const [activeTab, setActiveTab] =
-    useState<UserTab>("Learners");
+  const [
+    activeTab,
+    setActiveTab,
+  ] =
+    useState<UserTab>(
+      "Learners"
+    );
 
-  const [accounts, setAccounts] =
-    useState<AccountRow[]>([]);
+  const [
+    accounts,
+    setAccounts,
+  ] =
+    useState<
+      AccountRow[]
+    >([]);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [
+    searchQuery,
+    setSearchQuery,
+  ] =
+    useState("");
 
-  useEffect(() => {
-    const loadAccounts = async () => {
-      try {
-        setLoading(true);
-        setError("");
+  const [
+    sortBy,
+    setSortBy,
+  ] =
+    useState<SortOption>(
+      "newest"
+    );
 
-        let snapshot;
+  const [
+    loading,
+    setLoading,
+  ] =
+    useState(
+      true
+    );
 
-        if (activeTab === "Teachers") {
-          snapshot = await getDocs(
-            query(
-              collection(db, "users"),
-              where("role", "==", "teacher")
-            )
+  const [
+    error,
+    setError,
+  ] =
+    useState("");
+
+  /* =========================
+     LOAD ACCOUNTS
+     ========================= */
+
+  useEffect(
+    () => {
+      let active =
+        true;
+
+      const loadAccounts =
+        async () => {
+          try {
+            setLoading(
+              true
+            );
+
+            setError(
+              ""
+            );
+
+            let snapshot;
+
+            if (
+              activeTab ===
+              "Teachers"
+            ) {
+              snapshot =
+                await getDocs(
+                  query(
+                    collection(
+                      db,
+                      "users"
+                    ),
+
+                    where(
+                      "role",
+                      "==",
+                      "teacher"
+                    )
+                  )
+                );
+            } else if (
+              activeTab ===
+              "Guardians"
+            ) {
+              snapshot =
+                await getDocs(
+                  query(
+                    collection(
+                      db,
+                      "users"
+                    ),
+
+                    where(
+                      "role",
+                      "==",
+                      "guardian"
+                    )
+                  )
+                );
+            } else {
+              snapshot =
+                await getDocs(
+                  collection(
+                    db,
+                    "learners"
+                  )
+                );
+            }
+
+            if (
+              !active
+            ) {
+              return;
+            }
+
+            const accountList:
+              AccountRow[] =
+              snapshot.docs.map(
+                (
+                  document
+                ) => {
+                  const data =
+                    document.data();
+
+                  const createdAt =
+                    data.createdAt ??
+                    data.dateRegistered ??
+                    data.registeredAt ??
+                    null;
+
+                  return {
+                    id:
+                      document.id,
+
+                    name:
+                      getDisplayName(
+                        data
+                      ),
+
+                    email:
+                      data.email ??
+                      data.username ??
+                      "—",
+
+                    school:
+                      data.school ??
+                      data.schoolName ??
+                      "—",
+
+                    status:
+                      data.status ??
+                      data.accountStatus ??
+                      "—",
+
+                    registered:
+                      formatTimestamp(
+                        createdAt
+                      ),
+
+                    registeredAtMillis:
+                      timestampMillis(
+                        createdAt
+                      ),
+                  };
+                }
+              );
+
+            setAccounts(
+              accountList
+            );
+          } catch (
+            err
+          ) {
+            console.error(
+              "Error loading Firestore accounts:",
+              err
+            );
+
+            if (
+              active
+            ) {
+              setError(
+                "Unable to load user accounts."
+              );
+            }
+          } finally {
+            if (
+              active
+            ) {
+              setLoading(
+                false
+              );
+            }
+          }
+        };
+
+      void loadAccounts();
+
+      return () => {
+        active =
+          false;
+      };
+    },
+    [
+      activeTab,
+    ]
+  );
+
+  /* =========================
+     RESET SEARCH WHEN TAB CHANGES
+     ========================= */
+
+  useEffect(
+    () => {
+      setSearchQuery(
+        ""
+      );
+
+      setSortBy(
+        "newest"
+      );
+    },
+    [
+      activeTab,
+    ]
+  );
+
+  /* =========================
+     FILTER + SORT
+     ========================= */
+
+  const visibleAccounts =
+    useMemo(
+      () => {
+        const normalizedQuery =
+          searchQuery
+            .trim()
+            .toLowerCase();
+
+        const filtered =
+          accounts.filter(
+            (
+              account
+            ) => {
+              if (
+                !normalizedQuery
+              ) {
+                return true;
+              }
+
+              const searchableText =
+                [
+                  account.name,
+                  account.email,
+                  account.school,
+                  account.status,
+                ]
+                  .join(
+                    " "
+                  )
+                  .toLowerCase();
+
+              return searchableText.includes(
+                normalizedQuery
+              );
+            }
           );
-        } else if (activeTab === "Guardians") {
-          snapshot = await getDocs(
-            query(
-              collection(db, "users"),
-              where("role", "==", "guardian")
-            )
-          );
-        } else {
-          snapshot = await getDocs(
-            collection(db, "learners")
-          );
-        }
 
-        const accountList: AccountRow[] =
-          snapshot.docs.map((document) => {
-            const data = document.data();
+        return [
+          ...filtered,
+        ].sort(
+          (
+            first,
+            second
+          ) => {
+            switch (
+              sortBy
+            ) {
+              case "oldest":
+                return (
+                  first.registeredAtMillis -
+                  second.registeredAtMillis
+                );
 
-            return {
-              id: document.id,
-              name: getDisplayName(data),
+              case "name-asc":
+                return first.name.localeCompare(
+                  second.name,
+                  undefined,
+                  {
+                    sensitivity:
+                      "base",
+                  }
+                );
 
-              email:
-                data.email ??
-                data.username ??
-                "—",
+              case "name-desc":
+                return second.name.localeCompare(
+                  first.name,
+                  undefined,
+                  {
+                    sensitivity:
+                      "base",
+                  }
+                );
 
-              school:
-                data.school ??
-                "—",
+              case "active-first": {
+                const firstStatus =
+                  normalizeStatus(
+                    first.status
+                  );
 
-              status:
-                data.status ??
-                data.accountStatus ??
-                "—",
+                const secondStatus =
+                  normalizeStatus(
+                    second.status
+                  );
 
-              registered:
-                formatTimestamp(data.createdAt),
-            };
-          });
+                if (
+                  firstStatus ===
+                    secondStatus
+                ) {
+                  return first.name.localeCompare(
+                    second.name,
+                    undefined,
+                    {
+                      sensitivity:
+                        "base",
+                    }
+                  );
+                }
 
-        setAccounts(accountList);
-      } catch (err) {
-        console.error(
-          "Error loading Firestore accounts:",
-          err
+                if (
+                  firstStatus ===
+                  "active"
+                ) {
+                  return -1;
+                }
+
+                if (
+                  secondStatus ===
+                  "active"
+                ) {
+                  return 1;
+                }
+
+                return firstStatus.localeCompare(
+                  secondStatus
+                );
+              }
+
+              case "inactive-first": {
+                const firstStatus =
+                  normalizeStatus(
+                    first.status
+                  );
+
+                const secondStatus =
+                  normalizeStatus(
+                    second.status
+                  );
+
+                if (
+                  firstStatus ===
+                    secondStatus
+                ) {
+                  return first.name.localeCompare(
+                    second.name,
+                    undefined,
+                    {
+                      sensitivity:
+                        "base",
+                    }
+                  );
+                }
+
+                if (
+                  firstStatus ===
+                  "inactive"
+                ) {
+                  return -1;
+                }
+
+                if (
+                  secondStatus ===
+                  "inactive"
+                ) {
+                  return 1;
+                }
+
+                return firstStatus.localeCompare(
+                  secondStatus
+                );
+              }
+
+              case "newest":
+              default:
+                return (
+                  second.registeredAtMillis -
+                  first.registeredAtMillis
+                );
+            }
+          }
         );
+      },
+      [
+        accounts,
+        searchQuery,
+        sortBy,
+      ]
+    );
 
-        setError(
-          "Unable to load user accounts."
-        );
-      } finally {
-        setLoading(false);
+  /* =========================
+     EMPTY STATE
+     ========================= */
+
+  const renderEmptyState =
+    () => (
+      <tr>
+        <td
+          colSpan={
+            5
+          }
+          className="accounts-empty"
+        >
+          {searchQuery.trim()
+            ? `No ${activeTab.toLowerCase()} match your search.`
+            : `No ${activeTab.toLowerCase()} found.`}
+        </td>
+      </tr>
+    );
+
+  /* =========================
+     LEARNERS
+     ========================= */
+
+  const renderLearners =
+    () => (
+      <table className="accounts-table">
+        <thead>
+          <tr>
+            <th>
+              Name
+            </th>
+
+            <th>
+              Role
+            </th>
+
+            <th>
+              Account Status
+            </th>
+
+            <th>
+              Registered
+            </th>
+
+            <th>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {visibleAccounts.length ===
+          0
+            ? renderEmptyState()
+            : visibleAccounts.map(
+                (
+                  account
+                ) => (
+                  <tr
+                    key={
+                      account.id
+                    }
+                  >
+                    <td className="account-name">
+                      {
+                        account.name
+                      }
+                    </td>
+
+                    <td>
+                      Learner
+                    </td>
+
+                    <td>
+                      {renderStatus(
+                        account.status
+                      )}
+                    </td>
+
+                    <td>
+                      {
+                        account.registered
+                      }
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className="account-details-button"
+                        onClick={() =>
+                          navigate(
+                            `/users/${account.id}`
+                          )
+                        }
+                      >
+                        View details
+                      </button>
+                    </td>
+                  </tr>
+                )
+              )}
+        </tbody>
+      </table>
+    );
+
+  /* =========================
+     TEACHERS
+     ========================= */
+
+  const renderTeachers =
+    () => (
+      <table className="accounts-table">
+        <thead>
+          <tr>
+            <th>
+              Name
+            </th>
+
+            <th>
+              Email
+            </th>
+
+            <th>
+              School
+            </th>
+
+            <th>
+              Registered
+            </th>
+
+            <th>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {visibleAccounts.length ===
+          0
+            ? renderEmptyState()
+            : visibleAccounts.map(
+                (
+                  account
+                ) => (
+                  <tr
+                    key={
+                      account.id
+                    }
+                  >
+                    <td className="account-name">
+                      {
+                        account.name
+                      }
+                    </td>
+
+                    <td>
+                      {
+                        account.email
+                      }
+                    </td>
+
+                    <td>
+                      {
+                        account.school
+                      }
+                    </td>
+
+                    <td>
+                      {
+                        account.registered
+                      }
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className="account-details-button"
+                        onClick={() =>
+                          navigate(
+                            `/users/${account.id}`
+                          )
+                        }
+                      >
+                        View details
+                      </button>
+                    </td>
+                  </tr>
+                )
+              )}
+        </tbody>
+      </table>
+    );
+
+  /* =========================
+     GUARDIANS
+     ========================= */
+
+  const renderGuardians =
+    () => (
+      <table className="accounts-table">
+        <thead>
+          <tr>
+            <th>
+              Name
+            </th>
+
+            <th>
+              Role
+            </th>
+
+            <th>
+              Email
+            </th>
+
+            <th>
+              Registered
+            </th>
+
+            <th>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {visibleAccounts.length ===
+          0
+            ? renderEmptyState()
+            : visibleAccounts.map(
+                (
+                  account
+                ) => (
+                  <tr
+                    key={
+                      account.id
+                    }
+                  >
+                    <td className="account-name">
+                      {
+                        account.name
+                      }
+                    </td>
+
+                    <td>
+                      Guardian
+                    </td>
+
+                    <td>
+                      {
+                        account.email
+                      }
+                    </td>
+
+                    <td>
+                      {
+                        account.registered
+                      }
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className="account-details-button"
+                        onClick={() =>
+                          navigate(
+                            `/users/${account.id}`
+                          )
+                        }
+                      >
+                        View details
+                      </button>
+                    </td>
+                  </tr>
+                )
+              )}
+        </tbody>
+      </table>
+    );
+
+  /* =========================
+     TABLE
+     ========================= */
+
+  const renderTable =
+    () => {
+      if (
+        activeTab ===
+        "Learners"
+      ) {
+        return renderLearners();
       }
+
+      if (
+        activeTab ===
+        "Teachers"
+      ) {
+        return renderTeachers();
+      }
+
+      return renderGuardians();
     };
 
-    loadAccounts();
-  }, [activeTab]);
-
-  const renderEmptyState = () => (
-    <tr>
-      <td
-        colSpan={5}
-        className="accounts-empty"
-      >
-        No {activeTab.toLowerCase()} found.
-      </td>
-    </tr>
-  );
-
-  const renderLearners = () => (
-    <table className="accounts-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Role</th>
-          <th>Account Status</th>
-          <th>Registered</th>
-          <th></th>
-        </tr>
-      </thead>
-
-      <tbody>
-        {accounts.length === 0
-          ? renderEmptyState()
-          : accounts.map((account) => (
-              <tr key={account.id}>
-                <td className="account-name">
-                  {account.name}
-                </td>
-
-                <td>Learner</td>
-
-                <td>
-                  {renderStatus(account.status)}
-                </td>
-
-                <td>{account.registered}</td>
-
-                <td>
-                  <button
-                    type="button"
-                    className="account-details-button"
-                    onClick={() =>
-                      navigate(
-                        `/users/${account.id}`
-                      )
-                    }
-                  >
-                    View details
-                  </button>
-                </td>
-              </tr>
-            ))}
-      </tbody>
-    </table>
-  );
-
-  const renderTeachers = () => (
-    <table className="accounts-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Email</th>
-          <th>School</th>
-          <th>Registered</th>
-          <th></th>
-        </tr>
-      </thead>
-
-      <tbody>
-        {accounts.length === 0
-          ? renderEmptyState()
-          : accounts.map((account) => (
-              <tr key={account.id}>
-                <td className="account-name">
-                  {account.name}
-                </td>
-
-                <td>{account.email}</td>
-
-                <td>{account.school}</td>
-
-                <td>{account.registered}</td>
-
-                <td>
-                  <button
-                    type="button"
-                    className="account-details-button"
-                    onClick={() =>
-                      navigate(
-                        `/users/${account.id}`
-                      )
-                    }
-                  >
-                    View details
-                  </button>
-                </td>
-              </tr>
-            ))}
-      </tbody>
-    </table>
-  );
-
-  const renderGuardians = () => (
-    <table className="accounts-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Role</th>
-          <th>Email</th>
-          <th>Registered</th>
-          <th></th>
-        </tr>
-      </thead>
-
-      <tbody>
-        {accounts.length === 0
-          ? renderEmptyState()
-          : accounts.map((account) => (
-              <tr key={account.id}>
-                <td className="account-name">
-                  {account.name}
-                </td>
-
-                <td>Guardian</td>
-
-                <td>{account.email}</td>
-
-                <td>{account.registered}</td>
-
-                <td>
-                  <button
-                    type="button"
-                    className="account-details-button"
-                    onClick={() =>
-                      navigate(
-                        `/users/${account.id}`
-                      )
-                    }
-                  >
-                    View details
-                  </button>
-                </td>
-              </tr>
-            ))}
-      </tbody>
-    </table>
-  );
-
-  const renderTable = () => {
-    if (activeTab === "Learners") {
-      return renderLearners();
-    }
-
-    if (activeTab === "Teachers") {
-      return renderTeachers();
-    }
-
-    return renderGuardians();
-  };
+  /* =========================
+     UI
+     ========================= */
 
   return (
     <div className="accounts-page">
+
       <div className="accounts-shell">
+
         <div className="accounts-card">
 
-          <div className="accounts-header">
-            <div>
-              <span className="accounts-eyebrow">
-                ADMINISTRATOR · VIEW ONLY
-              </span>
+          {/* HEADER */}
 
-              <h1>User accounts</h1>
-            </div>
+          <div className="accounts-header">
 
             <button
               type="button"
               className="accounts-back-button"
               onClick={() =>
-                navigate("/dashboard")
+                navigate(
+                  "/dashboard"
+                )
               }
             >
-              Back
+              <span
+                className="accounts-back-arrow"
+                aria-hidden="true"
+              >
+                ←
+              </span>
+
+              Dashboard
             </button>
+
+            <span className="accounts-eyebrow">
+              ADMINISTRATOR · VIEW ONLY
+            </span>
+
+            <h1>
+              User accounts
+            </h1>
+
+            <p className="accounts-description">
+              Browse registered Mathalino
+              accounts and review their
+              information.
+            </p>
+
           </div>
+
+          {/* TABS */}
 
           <div
             className="accounts-tabs"
@@ -367,49 +1002,219 @@ function UserAccountsPage() {
                 "Teachers",
                 "Guardians",
               ] as UserTab[]
-            ).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={
-                  activeTab === tab
-                }
-                className={
-                  activeTab === tab
-                    ? "accounts-tab accounts-tab-active"
-                    : "accounts-tab"
-                }
-                onClick={() =>
-                  setActiveTab(tab)
-                }
-              >
-                {tab}
-              </button>
-            ))}
+            ).map(
+              (
+                tab
+              ) => (
+                <button
+                  key={
+                    tab
+                  }
+                  type="button"
+                  role="tab"
+                  aria-selected={
+                    activeTab ===
+                    tab
+                  }
+                  className={
+                    activeTab ===
+                    tab
+                      ? "accounts-tab accounts-tab-active"
+                      : "accounts-tab"
+                  }
+                  onClick={() =>
+                    setActiveTab(
+                      tab
+                    )
+                  }
+                >
+                  {
+                    tab
+                  }
+                </button>
+              )
+            )}
           </div>
 
-          <div className="accounts-table-wrapper">
-            {loading && (
-              <div className="accounts-message">
-                Loading{" "}
-                {activeTab.toLowerCase()}...
+          {/* TOOLS */}
+
+          <div className="accounts-tools">
+
+            <div className="accounts-search">
+
+              <svg
+                className="accounts-search-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="11"
+                  cy="11"
+                  r="6.5"
+                />
+
+                <path
+                  d="M16 16L21 21"
+                />
+              </svg>
+
+              <input
+                type="search"
+                value={
+                  searchQuery
+                }
+                placeholder={`Search ${activeTab.toLowerCase()}...`}
+                aria-label={`Search ${activeTab.toLowerCase()}`}
+                onChange={(
+                  event
+                ) =>
+                  setSearchQuery(
+                    event.target.value
+                  )
+                }
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="accounts-search-clear"
+                  aria-label="Clear search"
+                  onClick={() =>
+                    setSearchQuery(
+                      ""
+                    )
+                  }
+                >
+                  ×
+                </button>
+              )}
+
+            </div>
+
+            <div className="accounts-sort">
+
+              <label htmlFor="accounts-sort">
+                Sort by
+              </label>
+
+              <div className="accounts-sort-select-wrapper">
+
+                <select
+                  id="accounts-sort"
+                  value={
+                    sortBy
+                  }
+                  onChange={(
+                    event
+                  ) =>
+                    setSortBy(
+                      event.target.value as
+                        SortOption
+                    )
+                  }
+                >
+                  <option value="newest">
+                    Newest first
+                  </option>
+
+                  <option value="oldest">
+                    Oldest first
+                  </option>
+
+                  <option value="name-asc">
+                    Name A–Z
+                  </option>
+
+                  <option value="name-desc">
+                    Name Z–A
+                  </option>
+
+                  <option value="active-first">
+                    Active first
+                  </option>
+
+                  <option value="inactive-first">
+                    Inactive first
+                  </option>
+                </select>
+
+                <svg
+                  viewBox="0 0 24 24"
+                  className="accounts-sort-chevron"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M7 10L12 15L17 10"
+                  />
+                </svg>
+
+              </div>
+
+            </div>
+
+          </div>
+
+          {/* RESULT INFORMATION */}
+
+          {!loading &&
+            !error && (
+              <div className="accounts-results-summary">
+
+                <span>
+                  {searchQuery.trim()
+                    ? `${visibleAccounts.length} of ${accounts.length}`
+                    : accounts.length}{" "}
+                  {activeTab.toLowerCase()}
+                </span>
+
+                {searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSearchQuery(
+                        ""
+                      )
+                    }
+                  >
+                    Clear search
+                  </button>
+                )}
+
               </div>
             )}
 
-            {!loading && error && (
-              <div className="accounts-message accounts-error">
-                {error}
+          {/* TABLE */}
+
+          <div className="accounts-table-wrapper">
+
+            {loading && (
+              <div className="accounts-message">
+                Loading{" "}
+                {activeTab.toLowerCase()}
+                ...
               </div>
             )}
 
             {!loading &&
+              error && (
+                <div className="accounts-message accounts-error">
+                  {
+                    error
+                  }
+                </div>
+              )}
+
+            {!loading &&
               !error &&
               renderTable()}
+
           </div>
 
         </div>
+
       </div>
+
     </div>
   );
 }

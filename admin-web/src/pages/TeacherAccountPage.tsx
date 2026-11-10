@@ -4,11 +4,10 @@ import {
 } from "react";
 
 import {
-  useNavigate,
-} from "react-router";
-
-import {
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  updatePassword,
   type User,
 } from "firebase/auth";
 
@@ -44,6 +43,10 @@ interface TeacherProfile {
   createdAt: unknown;
 }
 
+const SCHOOL_OPTIONS = [
+  "University of Cebu - Banilad",
+] as const;
+
 function formatTimestamp(
   value: unknown
 ): string {
@@ -73,28 +76,83 @@ function formatTimestamp(
   return "—";
 }
 
-function TeacherAccountPage() {
-  const navigate =
-    useNavigate();
+function getInitialProfile():
+  TeacherProfile {
+  return {
+    uid: "",
+    email: "",
+    role: "teacher",
 
+    firstName: "",
+    middleInitial: "",
+    lastName: "",
+
+    title: "",
+    school: "",
+
+    createdAt: null,
+  };
+}
+
+function getPasswordError(
+  error: unknown
+): string {
+  if (
+    typeof error !==
+      "object" ||
+    error === null ||
+    !("code" in error)
+  ) {
+    return "Unable to change your password.";
+  }
+
+  const code =
+    String(
+      (
+        error as {
+          code?: unknown;
+        }
+      ).code ?? ""
+    );
+
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+      return "Your current password is incorrect.";
+
+    case "auth/weak-password":
+      return "The new password is too weak.";
+
+    case "auth/too-many-requests":
+      return "Too many attempts. Try again later.";
+
+    case "auth/network-request-failed":
+      return "Check your internet connection and try again.";
+
+    case "auth/requires-recent-login":
+      return "Please sign in again before changing your password.";
+
+    default:
+      return "Unable to change your password.";
+  }
+}
+
+function TeacherAccountPage() {
   const [
     profile,
     setProfile,
   ] =
-    useState<TeacherProfile>({
-      uid: "",
-      email: "",
-      role: "teacher",
+    useState<TeacherProfile>(
+      getInitialProfile()
+    );
 
-      firstName: "",
-      middleInitial: "",
-      lastName: "",
-
-      title: "",
-      school: "",
-
-      createdAt: null,
-    });
+  const [
+    savedProfile,
+    setSavedProfile,
+  ] =
+    useState<TeacherProfile>(
+      getInitialProfile()
+    );
 
   const [
     loading,
@@ -123,6 +181,48 @@ function TeacherAccountPage() {
   const [
     success,
     setSuccess,
+  ] =
+    useState("");
+
+  /*
+   * =========================
+   * PASSWORD
+   * =========================
+   */
+
+  const [
+    passwordDialogOpen,
+    setPasswordDialogOpen,
+  ] =
+    useState(false);
+
+  const [
+    currentPassword,
+    setCurrentPassword,
+  ] =
+    useState("");
+
+  const [
+    newPassword,
+    setNewPassword,
+  ] =
+    useState("");
+
+  const [
+    confirmPassword,
+    setConfirmPassword,
+  ] =
+    useState("");
+
+  const [
+    savingPassword,
+    setSavingPassword,
+  ] =
+    useState(false);
+
+  const [
+    passwordError,
+    setPasswordError,
   ] =
     useState("");
 
@@ -184,43 +284,66 @@ function TeacherAccountPage() {
             return;
           }
 
-          setProfile({
+          const loadedProfile:
+            TeacherProfile = {
             uid:
               user.uid,
 
             email:
-              data.email ??
-              user.email ??
-              "",
+              String(
+                data.email ??
+                  user.email ??
+                  ""
+              ),
 
             role:
-              data.role ??
-              "teacher",
+              String(
+                data.role ??
+                  "teacher"
+              ),
 
             firstName:
-              data.firstName ??
-              "",
+              String(
+                data.firstName ??
+                  ""
+              ),
 
             middleInitial:
-              data.middleInitial ??
-              "",
+              String(
+                data.middleInitial ??
+                  ""
+              ),
 
             lastName:
-              data.lastName ??
-              "",
+              String(
+                data.lastName ??
+                  ""
+              ),
 
             title:
-              data.title ??
-              "",
+              String(
+                data.title ??
+                  ""
+              ),
 
             school:
-              data.school ??
-              "",
+              String(
+                data.school ??
+                  ""
+              ),
 
             createdAt:
               data.createdAt ??
               null,
-          });
+          };
+
+          setProfile(
+            loadedProfile
+          );
+
+          setSavedProfile(
+            loadedProfile
+          );
         } catch (
           profileError
         ) {
@@ -250,10 +373,6 @@ function TeacherAccountPage() {
           user
         ) => {
           if (!user) {
-            navigate(
-              "/"
-            );
-
             return;
           }
 
@@ -268,7 +387,7 @@ function TeacherAccountPage() {
 
       unsubscribe();
     };
-  }, [navigate]);
+  }, []);
 
   /*
    * =========================
@@ -305,6 +424,40 @@ function TeacherAccountPage() {
     );
   };
 
+  const handleStartEdit =
+    () => {
+      setEditing(
+        true
+      );
+
+      setError(
+        ""
+      );
+
+      setSuccess(
+        ""
+      );
+    };
+
+  const handleCancelEdit =
+    () => {
+      setProfile(
+        savedProfile
+      );
+
+      setEditing(
+        false
+      );
+
+      setError(
+        ""
+      );
+
+      setSuccess(
+        ""
+      );
+    };
+
   /*
    * =========================
    * SAVE PROFILE
@@ -317,19 +470,42 @@ function TeacherAccountPage() {
         auth.currentUser;
 
       if (!user) {
-        navigate(
-          "/"
+        setError(
+          "Your session has expired. Please sign in again."
         );
 
         return;
       }
 
+      const firstName =
+        profile.firstName.trim();
+
+      const middleInitial =
+        profile.middleInitial.trim();
+
+      const lastName =
+        profile.lastName.trim();
+
+      const title =
+        profile.title.trim();
+
+      const school =
+        profile.school.trim();
+
       if (
-        !profile.firstName.trim() ||
-        !profile.lastName.trim()
+        !firstName ||
+        !lastName
       ) {
         setError(
           "First name and last name are required."
+        );
+
+        return;
+      }
+
+      if (!school) {
+        setError(
+          "Select your school or organization."
         );
 
         return;
@@ -357,11 +533,9 @@ function TeacherAccountPage() {
 
         const fullName =
           [
-            profile.firstName.trim(),
-
-            profile.middleInitial.trim(),
-
-            profile.lastName.trim(),
+            firstName,
+            middleInitial,
+            lastName,
           ]
             .filter(
               Boolean
@@ -373,29 +547,43 @@ function TeacherAccountPage() {
         await updateDoc(
           userReference,
           {
-            firstName:
-              profile.firstName.trim(),
+            firstName,
 
-            middleInitial:
-              profile.middleInitial.trim(),
+            middleInitial,
 
-            lastName:
-              profile.lastName.trim(),
+            lastName,
 
             fullName,
 
             displayName:
               fullName,
 
-            title:
-              profile.title.trim(),
+            title,
 
-            school:
-              profile.school.trim(),
+            school,
 
             updatedAt:
               serverTimestamp(),
           }
+        );
+
+        const updatedProfile:
+          TeacherProfile = {
+          ...profile,
+
+          firstName,
+          middleInitial,
+          lastName,
+          title,
+          school,
+        };
+
+        setProfile(
+          updatedProfile
+        );
+
+        setSavedProfile(
+          updatedProfile
         );
 
         setEditing(
@@ -423,6 +611,189 @@ function TeacherAccountPage() {
       }
     };
 
+  /*
+   * =========================
+   * PASSWORD DIALOG
+   * =========================
+   */
+
+  const resetPasswordForm =
+    () => {
+      setCurrentPassword(
+        ""
+      );
+
+      setNewPassword(
+        ""
+      );
+
+      setConfirmPassword(
+        ""
+      );
+
+      setPasswordError(
+        ""
+      );
+    };
+
+  const openPasswordDialog =
+    () => {
+      resetPasswordForm();
+
+      setError(
+        ""
+      );
+
+      setSuccess(
+        ""
+      );
+
+      setPasswordDialogOpen(
+        true
+      );
+    };
+
+  const closePasswordDialog =
+    () => {
+      if (
+        savingPassword
+      ) {
+        return;
+      }
+
+      resetPasswordForm();
+
+      setPasswordDialogOpen(
+        false
+      );
+    };
+
+  /*
+   * =========================
+   * CHANGE PASSWORD
+   * =========================
+   */
+
+  const handleChangePassword =
+    async () => {
+      const user =
+        auth.currentUser;
+
+      if (
+        !user ||
+        !user.email
+      ) {
+        setPasswordError(
+          "Your session has expired. Please sign in again."
+        );
+
+        return;
+      }
+
+      if (
+        !currentPassword
+      ) {
+        setPasswordError(
+          "Enter your current password."
+        );
+
+        return;
+      }
+
+      if (
+        newPassword.length <
+        8
+      ) {
+        setPasswordError(
+          "Your new password must contain at least 8 characters."
+        );
+
+        return;
+      }
+
+      if (
+        newPassword !==
+        confirmPassword
+      ) {
+        setPasswordError(
+          "The new passwords do not match."
+        );
+
+        return;
+      }
+
+      if (
+        currentPassword ===
+        newPassword
+      ) {
+        setPasswordError(
+          "Choose a new password that is different from your current password."
+        );
+
+        return;
+      }
+
+      try {
+        setSavingPassword(
+          true
+        );
+
+        setPasswordError(
+          ""
+        );
+
+        const credential =
+          EmailAuthProvider
+            .credential(
+              user.email,
+              currentPassword
+            );
+
+        await reauthenticateWithCredential(
+          user,
+          credential
+        );
+
+        await updatePassword(
+          user,
+          newPassword
+        );
+
+        resetPasswordForm();
+
+        setPasswordDialogOpen(
+          false
+        );
+
+        setSuccess(
+          "Password changed successfully."
+        );
+      } catch (
+        changePasswordError
+      ) {
+        console.error(
+          "Unable to change password:",
+          changePasswordError
+        );
+
+        setPasswordError(
+          getPasswordError(
+            changePasswordError
+          )
+        );
+      } finally {
+        setSavingPassword(
+          false
+        );
+      }
+    };
+
+  /*
+   * =========================
+   * DISPLAY VALUES
+   * =========================
+   */
+
   const fullName =
     [
       profile.firstName,
@@ -435,6 +806,15 @@ function TeacherAccountPage() {
       .join(
         " "
       );
+
+  const hasLegacySchool =
+    Boolean(
+      profile.school &&
+      !SCHOOL_OPTIONS.includes(
+        profile.school as
+          typeof SCHOOL_OPTIONS[number]
+      )
+    );
 
   return (
     <TeacherLayout>
@@ -458,8 +838,7 @@ function TeacherAccountPage() {
             </h2>
 
             <p>
-              View and update your
-              Mathalino teacher information.
+              View and update your Mathalino teacher information.
             </p>
 
           </div>
@@ -472,22 +851,14 @@ function TeacherAccountPage() {
                   ? "teacher-account-edit cancel"
                   : "teacher-account-edit"
               }
-              onClick={() => {
-                setEditing(
-                  (
-                    current
-                  ) =>
-                    !current
-                );
-
-                setError(
-                  ""
-                );
-
-                setSuccess(
-                  ""
-                );
-              }}
+              disabled={
+                saving
+              }
+              onClick={
+                editing
+                  ? handleCancelEdit
+                  : handleStartEdit
+              }
             >
               {editing
                 ? "Cancel"
@@ -595,8 +966,6 @@ function TeacherAccountPage() {
 
             <div className="teacher-account-grid">
 
-              {/* FIRST NAME */}
-
               <div className="teacher-account-field">
 
                 <label htmlFor="teacher-first-name">
@@ -610,7 +979,8 @@ function TeacherAccountPage() {
                     profile.firstName
                   }
                   disabled={
-                    !editing
+                    !editing ||
+                    saving
                   }
                   onChange={(
                     event
@@ -623,8 +993,6 @@ function TeacherAccountPage() {
                 />
 
               </div>
-
-              {/* MIDDLE INITIAL */}
 
               <div className="teacher-account-field">
 
@@ -642,7 +1010,8 @@ function TeacherAccountPage() {
                     profile.middleInitial
                   }
                   disabled={
-                    !editing
+                    !editing ||
+                    saving
                   }
                   onChange={(
                     event
@@ -655,8 +1024,6 @@ function TeacherAccountPage() {
                 />
 
               </div>
-
-              {/* LAST NAME */}
 
               <div className="teacher-account-field">
 
@@ -671,7 +1038,8 @@ function TeacherAccountPage() {
                     profile.lastName
                   }
                   disabled={
-                    !editing
+                    !editing ||
+                    saving
                   }
                   onChange={(
                     event
@@ -684,8 +1052,6 @@ function TeacherAccountPage() {
                 />
 
               </div>
-
-              {/* TITLE */}
 
               <div className="teacher-account-field">
 
@@ -700,7 +1066,8 @@ function TeacherAccountPage() {
                     profile.title
                   }
                   disabled={
-                    !editing
+                    !editing ||
+                    saving
                   }
                   onChange={(
                     event
@@ -714,113 +1081,75 @@ function TeacherAccountPage() {
 
               </div>
 
-              {/* SCHOOL */}
-
               <div className="teacher-account-field full">
 
                 <label htmlFor="teacher-school">
-                  SCHOOL
+                  SCHOOL / ORGANIZATION
                 </label>
 
-                <input
-                  id="teacher-school"
-                  type="text"
-                  value={
-                    profile.school
-                  }
-                  disabled={
-                    !editing
-                  }
-                  onChange={(
-                    event
-                  ) =>
-                    handleInputChange(
-                      "school",
-                      event.target.value
-                    )
-                  }
-                />
+                {editing ? (
+                  <select
+                    id="teacher-school"
+                    value={
+                      profile.school
+                    }
+                    disabled={
+                      saving
+                    }
+                    onChange={(
+                      event
+                    ) =>
+                      handleInputChange(
+                        "school",
+                        event.target.value
+                      )
+                    }
+                  >
 
-              </div>
+                    <option value="">
+                      Select school or organization
+                    </option>
 
-            </div>
+                    {hasLegacySchool && (
+                      <option
+                        value={
+                          profile.school
+                        }
+                      >
+                        {profile.school}
+                      </option>
+                    )}
 
-            {/* =========================
-                ACCOUNT INFORMATION
-                ========================= */}
+                    {SCHOOL_OPTIONS.map(
+                      (
+                        school
+                      ) => (
+                        <option
+                          key={
+                            school
+                          }
+                          value={
+                            school
+                          }
+                        >
+                          {school}
+                        </option>
+                      )
+                    )}
 
-            <div className="teacher-account-section-title account-section-space">
-
-              <span>
-                ACCOUNT INFORMATION
-              </span>
-
-              <h4>
-                Login & Access
-              </h4>
-
-            </div>
-
-            <div className="teacher-account-grid">
-
-              {/* EMAIL */}
-
-              <div className="teacher-account-info-box">
-
-                <span>
-                  EMAIL
-                </span>
-
-                <strong>
-                  {profile.email ||
-                    "—"}
-                </strong>
-
-              </div>
-
-              {/* ROLE */}
-
-              <div className="teacher-account-info-box">
-
-                <span>
-                  ROLE
-                </span>
-
-                <strong>
-                  Teacher
-                </strong>
-
-              </div>
-
-              {/* DATE CREATED */}
-
-              <div className="teacher-account-info-box">
-
-                <span>
-                  DATE CREATED
-                </span>
-
-                <strong>
-                  {formatTimestamp(
-                    profile.createdAt
-                  )}
-                </strong>
-
-              </div>
-
-              {/* USER ID */}
-
-              <div className="teacher-account-info-box">
-
-                <span>
-                  USER ID
-                </span>
-
-                <strong className="teacher-account-uid">
-                  {
-                    profile.uid
-                  }
-                </strong>
+                  </select>
+                ) : (
+                  <input
+                    id="teacher-school"
+                    type="text"
+                    value={
+                      profile.school ||
+                      "—"
+                    }
+                    disabled
+                    readOnly
+                  />
+                )}
 
               </div>
 
@@ -851,10 +1180,325 @@ function TeacherAccountPage() {
               </div>
             )}
 
+            {/* =========================
+                ACCOUNT INFORMATION
+                ========================= */}
+
+            <div className="teacher-account-section-title account-section-space">
+
+              <span>
+                ACCOUNT INFORMATION
+              </span>
+
+              <h4>
+                Login & Access
+              </h4>
+
+            </div>
+
+            <div className="teacher-account-grid">
+
+              <div className="teacher-account-info-box">
+
+                <span>
+                  EMAIL
+                </span>
+
+                <strong>
+                  {profile.email ||
+                    "—"}
+                </strong>
+
+              </div>
+
+              <div className="teacher-account-info-box">
+
+                <span>
+                  ROLE
+                </span>
+
+                <strong>
+                  Teacher
+                </strong>
+
+              </div>
+
+              <div className="teacher-account-info-box">
+
+                <span>
+                  DATE CREATED
+                </span>
+
+                <strong>
+                  {formatTimestamp(
+                    profile.createdAt
+                  )}
+                </strong>
+
+              </div>
+
+              <div className="teacher-account-info-box">
+
+                <span>
+                  USER ID
+                </span>
+
+                <strong className="teacher-account-uid">
+                  {profile.uid}
+                </strong>
+
+              </div>
+
+            </div>
+
+            {/* =========================
+                SECURITY
+                ========================= */}
+
+            <div className="teacher-account-section-title account-section-space">
+
+              <span>
+                SECURITY
+              </span>
+
+              <h4>
+                Password
+              </h4>
+
+            </div>
+
+            <div className="teacher-account-security">
+
+              <div>
+
+                <strong>
+                  Change your password
+                </strong>
+
+                <p>
+                  Verify your current password before creating a new one.
+                </p>
+
+              </div>
+
+              <button
+                type="button"
+                className="teacher-account-password-button"
+                disabled={
+                  saving ||
+                  editing
+                }
+                onClick={
+                  openPasswordDialog
+                }
+              >
+                Change Password
+              </button>
+
+            </div>
+
           </section>
         )}
 
       </div>
+
+      {/* =========================
+          CHANGE PASSWORD MODAL
+          ========================= */}
+
+      {passwordDialogOpen && (
+        <div
+          className="teacher-account-modal-backdrop"
+          role="presentation"
+        >
+
+          <div
+            className="teacher-account-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-password-title"
+          >
+
+            <div className="teacher-account-modal-heading">
+
+              <div>
+
+                <span>
+                  SECURITY
+                </span>
+
+                <h3 id="teacher-password-title">
+                  Change Password
+                </h3>
+
+                <p>
+                  Enter your current password before setting a new one.
+                </p>
+
+              </div>
+
+              <button
+                type="button"
+                className="teacher-account-modal-close"
+                aria-label="Close"
+                disabled={
+                  savingPassword
+                }
+                onClick={
+                  closePasswordDialog
+                }
+              >
+                ×
+              </button>
+
+            </div>
+
+            {passwordError && (
+              <div
+                className="teacher-account-password-error"
+                role="alert"
+              >
+                {passwordError}
+              </div>
+            )}
+
+            <div className="teacher-account-password-fields">
+
+              <div className="teacher-account-field">
+
+                <label htmlFor="teacher-current-password">
+                  CURRENT PASSWORD
+                </label>
+
+                <input
+                  id="teacher-current-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={
+                    currentPassword
+                  }
+                  disabled={
+                    savingPassword
+                  }
+                  onChange={(
+                    event
+                  ) => {
+                    setCurrentPassword(
+                      event.target.value
+                    );
+
+                    setPasswordError(
+                      ""
+                    );
+                  }}
+                />
+
+              </div>
+
+              <div className="teacher-account-field">
+
+                <label htmlFor="teacher-new-password">
+                  NEW PASSWORD
+                </label>
+
+                <input
+                  id="teacher-new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={
+                    newPassword
+                  }
+                  disabled={
+                    savingPassword
+                  }
+                  onChange={(
+                    event
+                  ) => {
+                    setNewPassword(
+                      event.target.value
+                    );
+
+                    setPasswordError(
+                      ""
+                    );
+                  }}
+                />
+
+              </div>
+
+              <div className="teacher-account-field">
+
+                <label htmlFor="teacher-confirm-password">
+                  CONFIRM NEW PASSWORD
+                </label>
+
+                <input
+                  id="teacher-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={
+                    confirmPassword
+                  }
+                  disabled={
+                    savingPassword
+                  }
+                  onChange={(
+                    event
+                  ) => {
+                    setConfirmPassword(
+                      event.target.value
+                    );
+
+                    setPasswordError(
+                      ""
+                    );
+                  }}
+                />
+
+              </div>
+
+            </div>
+
+            <div className="teacher-account-password-note">
+              Use at least 8 characters for your new password.
+            </div>
+
+            <div className="teacher-account-modal-actions">
+
+              <button
+                type="button"
+                className="teacher-account-modal-cancel"
+                disabled={
+                  savingPassword
+                }
+                onClick={
+                  closePasswordDialog
+                }
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                className="teacher-account-modal-confirm"
+                disabled={
+                  savingPassword
+                }
+                onClick={() => {
+                  void handleChangePassword();
+                }}
+              >
+                {savingPassword
+                  ? "Saving..."
+                  : "Save Password"}
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+      )}
 
     </TeacherLayout>
   );

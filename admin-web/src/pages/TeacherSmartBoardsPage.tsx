@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -35,6 +36,10 @@ import {
   useBoardTelemetry,
 } from "../hooks/useBoardTelemetry";
 
+import {
+  decodeBoardQrImage,
+} from "../services/boardQr";
+
 import "./TeacherSmartBoardsPage.css";
 
 type BoardAction =
@@ -46,7 +51,9 @@ interface SmartBoard {
   id: string;
 
   teacherId: string;
+
   name: string;
+
   room: string;
 
   status: string;
@@ -56,18 +63,23 @@ interface SmartBoard {
     | null;
 
   enabled: boolean;
+
   linked: boolean;
 }
 
 interface BoardActionTarget {
   board: SmartBoard;
+
   action: BoardAction;
 }
 
 interface LinkBoardForm {
   boardId: string;
-  pairingCode: string;
+
+  qrToken: string;
+
   name: string;
+
   room: string;
 }
 
@@ -75,7 +87,8 @@ function isBoardBusy(
   board: SmartBoard
 ): boolean {
   return (
-    board.status === "in_session" ||
+    board.status ===
+      "in_session" ||
     Boolean(
       board.currentSessionId
     )
@@ -85,23 +98,31 @@ function isBoardBusy(
 function getBoardAvailability(
   board: SmartBoard
 ): string {
-  if (!board.linked) {
+  if (
+    !board.linked
+  ) {
     return "Unlinked";
   }
 
-  if (isBoardBusy(board)) {
+  if (
+    isBoardBusy(
+      board
+    )
+  ) {
     return "In session";
   }
 
   if (
     !board.enabled ||
-    board.status === "inactive"
+    board.status ===
+      "inactive"
   ) {
     return "Deactivated";
   }
 
   if (
-    board.status === "available"
+    board.status ===
+    "available"
   ) {
     return "Available for a session";
   }
@@ -115,8 +136,11 @@ function getBoardAction(
   if (
     !board.enabled ||
     (
-      board.status !== "available" &&
-      !isBoardBusy(board)
+      board.status !==
+        "available" &&
+      !isBoardBusy(
+        board
+      )
     )
   ) {
     return "reactivate";
@@ -128,7 +152,9 @@ function getBoardAction(
 function getActionLabel(
   action: BoardAction
 ): string {
-  switch (action) {
+  switch (
+    action
+  ) {
     case "deactivate":
       return "Deactivate";
 
@@ -143,7 +169,9 @@ function getActionLabel(
 function getActionExplanation(
   action: BoardAction
 ): string {
-  switch (action) {
+  switch (
+    action
+  ) {
     case "deactivate":
       return "This board will not be selectable for learning sessions or RFID card linking.";
 
@@ -151,7 +179,7 @@ function getActionExplanation(
       return "This board will become selectable again. Reactivating does not confirm that the physical board is online.";
 
     case "unlink":
-      return "Another teacher with the board's pairing code may link it afterward. Your learners and previous results will remain in your account.";
+      return "The board will be removed from your teacher account. Another teacher may link it afterward using the board's QR code. Your learners and previous results will remain.";
   }
 }
 
@@ -163,36 +191,63 @@ function normalizeBoardId(
     .toUpperCase();
 }
 
-function normalizePairingCode(
+function normalizeQrToken(
   value: string
 ): string {
   return value
+    .trim()
     .toUpperCase()
     .replace(
-      /[\s-]/g,
+      /[^A-Z0-9]/g,
       ""
     );
+}
+
+function validQrToken(
+  value: string
+): boolean {
+  return /^[A-F0-9]{32}$/.test(
+    value
+  );
+}
+
+function maskedQrToken(
+  value: string
+): string {
+  if (
+    value.length <
+    4
+  ) {
+    return "••••••••";
+  }
+
+  return `${"•".repeat(
+    12
+  )}${value.slice(
+    -4
+  )}`;
 }
 
 function getErrorMessage(
   error: unknown
 ): string {
   if (
-    typeof error === "object" &&
-    error !== null &&
+    typeof error ===
+      "object" &&
+    error !==
+      null &&
     "code" in error
   ) {
     const firebaseError =
       error as {
         code?: string;
-        message?: string;
       };
 
     if (
       firebaseError.code ===
       "permission-denied"
     ) {
-      return "Could not link or update this board. Check the pairing code and board setup.";
+      return "Firebase blocked the board link. Check that this board is unlinked and that its device ownership was cleared.";
     }
 
     if (
@@ -201,12 +256,13 @@ function getErrorMessage(
       firebaseError.code ===
         "deadline-exceeded"
     ) {
-      return "Check your connection and try again.";
+      return "Check your internet connection and try again.";
     }
   }
 
   if (
-    error instanceof Error &&
+    error instanceof
+      Error &&
     error.message
   ) {
     return error.message;
@@ -219,6 +275,11 @@ function TeacherSmartBoardsPage() {
   const navigate =
     useNavigate();
 
+  const fileInputReference =
+    useRef<HTMLInputElement>(
+      null
+    );
+
   const {
     telemetryByBoardId,
     nowMs,
@@ -230,15 +291,17 @@ function TeacherSmartBoardsPage() {
     boards,
     setBoards,
   ] =
-    useState<SmartBoard[]>(
-      []
-    );
+    useState<
+      SmartBoard[]
+    >([]);
 
   const [
     loading,
     setLoading,
   ] =
-    useState(true);
+    useState(
+      true
+    );
 
   const [
     error,
@@ -250,13 +313,31 @@ function TeacherSmartBoardsPage() {
     linkDialogOpen,
     setLinkDialogOpen,
   ] =
-    useState(false);
+    useState(
+      false
+    );
 
   const [
     linking,
     setLinking,
   ] =
-    useState(false);
+    useState(
+      false
+    );
+
+  const [
+    readingQr,
+    setReadingQr,
+  ] =
+    useState(
+      false
+    );
+
+  const [
+    qrFileName,
+    setQrFileName,
+  ] =
+    useState("");
 
   const [
     linkError,
@@ -269,17 +350,26 @@ function TeacherSmartBoardsPage() {
     setLinkForm,
   ] =
     useState<LinkBoardForm>({
-      boardId: "",
-      pairingCode: "",
-      name: "",
-      room: "",
+      boardId:
+        "",
+
+      qrToken:
+        "",
+
+      name:
+        "",
+
+      room:
+        "",
     });
 
   const [
     actionTarget,
     setActionTarget,
   ] =
-    useState<BoardActionTarget | null>(
+    useState<
+      BoardActionTarget | null
+    >(
       null
     );
 
@@ -287,13 +377,9 @@ function TeacherSmartBoardsPage() {
     processingAction,
     setProcessingAction,
   ] =
-    useState(false);
-
-  /*
-   * =========================
-   * LOAD TEACHER BOARDS
-   * =========================
-   */
+    useState(
+      false
+    );
 
   useEffect(() => {
     let unsubscribeBoards:
@@ -303,14 +389,26 @@ function TeacherSmartBoardsPage() {
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
-        (user) => {
-          if (!user) {
-            navigate("/");
+        (
+          user
+        ) => {
+          if (
+            !user
+          ) {
+            navigate(
+              "/"
+            );
+
             return;
           }
 
-          setLoading(true);
-          setError("");
+          setLoading(
+            true
+          );
+
+          setError(
+            ""
+          );
 
           const boardsQuery =
             query(
@@ -318,6 +416,7 @@ function TeacherSmartBoardsPage() {
                 db,
                 "boards"
               ),
+
               where(
                 "teacherId",
                 "==",
@@ -328,6 +427,7 @@ function TeacherSmartBoardsPage() {
           unsubscribeBoards =
             onSnapshot(
               boardsQuery,
+
               (
                 snapshot
               ) => {
@@ -346,24 +446,34 @@ function TeacherSmartBoardsPage() {
                             boardDocument.id,
 
                           teacherId:
-                            data.teacherId ??
-                            "",
+                            String(
+                              data.teacherId ??
+                                ""
+                            ),
 
                           name:
-                            data.name ??
-                            "",
+                            String(
+                              data.name ??
+                                ""
+                            ),
 
                           room:
-                            data.room ??
-                            "",
+                            String(
+                              data.room ??
+                                ""
+                            ),
 
                           status:
-                            data.status ??
-                            "offline",
+                            String(
+                              data.status ??
+                                "offline"
+                            ),
 
                           currentSessionId:
-                            data.currentSessionId ??
-                            null,
+                            typeof data.currentSessionId ===
+                            "string"
+                              ? data.currentSessionId
+                              : null,
 
                           enabled:
                             data.enabled ??
@@ -376,7 +486,9 @@ function TeacherSmartBoardsPage() {
                       }
                     )
                     .filter(
-                      (board) =>
+                      (
+                        board
+                      ) =>
                         board.linked
                     );
 
@@ -388,6 +500,7 @@ function TeacherSmartBoardsPage() {
                   false
                 );
               },
+
               (
                 snapshotError
               ) => {
@@ -397,7 +510,7 @@ function TeacherSmartBoardsPage() {
                 );
 
                 setError(
-                  "Could not load boards. Check your connection and permissions."
+                  "Could not load boards."
                 );
 
                 setLoading(
@@ -411,18 +524,18 @@ function TeacherSmartBoardsPage() {
     return () => {
       unsubscribeAuth();
 
-      if (
-        unsubscribeBoards
-      ) {
-        unsubscribeBoards();
-      }
+      unsubscribeBoards?.();
     };
-  }, [navigate]);
+  }, [
+    navigate,
+  ]);
 
   const sortedBoards =
     useMemo(
       () =>
-        [...boards].sort(
+        [
+          ...boards,
+        ].sort(
           (
             first,
             second
@@ -435,22 +548,201 @@ function TeacherSmartBoardsPage() {
                 second.id
             )
         ),
-      [boards]
+      [
+        boards,
+      ]
     );
 
-  /*
-   * =========================
-   * LINK SMART BOARD
-   * =========================
-   */
+  const resetLinkDialog =
+    () => {
+      setLinkForm({
+        boardId:
+          "",
+
+        qrToken:
+          "",
+
+        name:
+          "",
+
+        room:
+          "",
+      });
+
+      setQrFileName(
+        ""
+      );
+
+      setLinkError(
+        ""
+      );
+
+      setReadingQr(
+        false
+      );
+    };
+
+  const openLinkDialog =
+    () => {
+      resetLinkDialog();
+
+      setLinkDialogOpen(
+        true
+      );
+    };
+
+  const closeLinkDialog =
+    () => {
+      if (
+        linking ||
+        readingQr
+      ) {
+        return;
+      }
+
+      setLinkDialogOpen(
+        false
+      );
+
+      resetLinkDialog();
+    };
+
+  const handleQrImage =
+    async (
+      file:
+        File | null
+    ) => {
+      if (
+        !file
+      ) {
+        return;
+      }
+
+      try {
+        setReadingQr(
+          true
+        );
+
+        setLinkError(
+          ""
+        );
+
+        const payload =
+          await decodeBoardQrImage(
+            file
+          );
+
+        const boardId =
+          payload.boardId
+            ? normalizeBoardId(
+                payload.boardId
+              )
+            : "";
+
+        const qrToken =
+          normalizeQrToken(
+            payload.pairingCode
+          );
+
+        if (
+          !boardId
+        ) {
+          throw new Error(
+            "The QR was read, but no Smart Board ID was found."
+          );
+        }
+
+        if (
+          !/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(
+            boardId
+          )
+        ) {
+          throw new Error(
+            "The QR contains an invalid Smart Board ID."
+          );
+        }
+
+        if (
+          !validQrToken(
+            qrToken
+          )
+        ) {
+          throw new Error(
+            "The QR contains an invalid Smart Board token."
+          );
+        }
+
+        setLinkForm(
+          (
+            current
+          ) => ({
+            ...current,
+
+            boardId,
+
+            qrToken,
+
+            name:
+              current.name.trim()
+                ? current.name
+                : boardId,
+          })
+        );
+
+        setQrFileName(
+          file.name
+        );
+      } catch (
+        qrError
+      ) {
+        console.error(
+          "Could not read QR:",
+          qrError
+        );
+
+        setLinkForm(
+          (
+            current
+          ) => ({
+            ...current,
+
+            boardId:
+              "",
+
+            qrToken:
+              "",
+          })
+        );
+
+        setQrFileName(
+          ""
+        );
+
+        setLinkError(
+          qrError instanceof
+          Error
+            ? qrError.message
+            : "Could not read the Smart Board QR."
+        );
+      } finally {
+        setReadingQr(
+          false
+        );
+      }
+    };
 
   const handleLinkBoard =
     async () => {
       const user =
         auth.currentUser;
 
-      if (!user) {
-        navigate("/");
+      if (
+        !user
+      ) {
+        navigate(
+          "/"
+        );
+
         return;
       }
 
@@ -459,9 +751,9 @@ function TeacherSmartBoardsPage() {
           linkForm.boardId
         );
 
-      const pairingCode =
-        normalizePairingCode(
-          linkForm.pairingCode
+      const qrToken =
+        normalizeQrToken(
+          linkForm.qrToken
         );
 
       const name =
@@ -471,15 +763,23 @@ function TeacherSmartBoardsPage() {
         linkForm.room.trim();
 
       if (
-        !/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(
-          boardId
-        ) ||
-        !/^[A-F0-9]{16}$/.test(
-          pairingCode
+        !boardId ||
+        !qrToken
+      ) {
+        setLinkError(
+          "Upload the Smart Board QR image first."
+        );
+
+        return;
+      }
+
+      if (
+        !validQrToken(
+          qrToken
         )
       ) {
         setLinkError(
-          "Enter the board ID and 16-character pairing code."
+          "The Smart Board QR token is invalid."
         );
 
         return;
@@ -487,8 +787,10 @@ function TeacherSmartBoardsPage() {
 
       if (
         !name ||
-        name.length > 80 ||
-        room.length > 80
+        name.length >
+          80 ||
+        room.length >
+          80
       ) {
         setLinkError(
           "Enter a board name and keep the board name and room under 80 characters."
@@ -498,39 +800,71 @@ function TeacherSmartBoardsPage() {
       }
 
       try {
-        setLinking(true);
-        setLinkError("");
+        setLinking(
+          true
+        );
+
+        setLinkError(
+          ""
+        );
 
         await runTransaction(
           db,
+
           async (
             transaction
           ) => {
-            const pairingReference =
+            /*
+             * VERIFY QR TOKEN
+             */
+
+            const tokenReference =
               doc(
                 db,
-                "boardPairingCodes",
-                pairingCode
+                "boardQrTokens",
+                qrToken
               );
 
-            const pairingSnapshot =
+            const tokenSnapshot =
               await transaction.get(
-                pairingReference
+                tokenReference
               );
 
             if (
-              !pairingSnapshot.exists() ||
-              pairingSnapshot.data()
-                .boardId !==
-                boardId ||
-              pairingSnapshot.data()
-                .enabled !==
-                true
+              !tokenSnapshot.exists()
             ) {
               throw new Error(
-                "Board ID or pairing code is incorrect."
+                "This Smart Board QR token is not registered."
               );
             }
+
+            const tokenData =
+              tokenSnapshot.data();
+
+            if (
+              tokenData.enabled !==
+              true
+            ) {
+              throw new Error(
+                "This Smart Board QR has been disabled."
+              );
+            }
+
+            if (
+              String(
+                tokenData.boardId ??
+                  ""
+              ).toUpperCase() !==
+              boardId
+            ) {
+              throw new Error(
+                "This QR token does not belong to this Smart Board."
+              );
+            }
+
+            /*
+             * READ BOARD
+             */
 
             const boardReference =
               doc(
@@ -545,52 +879,65 @@ function TeacherSmartBoardsPage() {
               );
 
             if (
-              boardSnapshot.exists()
+              !boardSnapshot.exists()
             ) {
-              const boardData =
-                boardSnapshot.data();
-
-              if (
-                boardData.status ===
-                  "in_session" ||
-                Boolean(
-                  boardData.currentSessionId
-                )
-              ) {
-                throw new Error(
-                  "Complete or cancel the active session first."
-                );
-              }
-
-              if (
-                boardData.linked !==
-                false
-              ) {
-                if (
-                  boardData.teacherId !==
-                  user.uid
-                ) {
-                  throw new Error(
-                    "The current teacher must unlink this board first."
-                  );
-                }
-
-                return;
-              }
+              throw new Error(
+                "The Smart Board is not registered."
+              );
             }
+
+            const boardData =
+              boardSnapshot.data();
+
+            if (
+              boardData.status ===
+                "in_session" ||
+              Boolean(
+                boardData.currentSessionId
+              )
+            ) {
+              throw new Error(
+                "Complete or cancel the active session first."
+              );
+            }
+
+            if (
+              boardData.linked ===
+                true &&
+              boardData.teacherId !==
+                user.uid
+            ) {
+              throw new Error(
+                "This Smart Board is already linked to another teacher."
+              );
+            }
+
+            if (
+              boardData.linked ===
+                true &&
+              boardData.teacherId ===
+                user.uid
+            ) {
+              return;
+            }
+
+            /*
+             * PAIRING CLAIM
+             *
+             * IMPORTANT:
+             * Firestore rules expect:
+             *
+             * boardId
+             * teacherId
+             * code
+             * updatedAt
+             */
 
             const claimReference =
               doc(
                 db,
                 "boardPairingClaims",
                 `${boardId}_${user.uid}`
-              );
-
-            const deviceReference =
-              doc(
-                db,
-                "devices",
-                boardId
               );
 
             transaction.set(
@@ -602,14 +949,18 @@ function TeacherSmartBoardsPage() {
                   user.uid,
 
                 code:
-                  pairingCode,
+                  qrToken,
 
                 updatedAt:
                   serverTimestamp(),
               }
             );
 
-            transaction.set(
+            /*
+             * LINK BOARD
+             */
+
+            transaction.update(
               boardReference,
               {
                 teacherId:
@@ -634,13 +985,21 @@ function TeacherSmartBoardsPage() {
                 lastSeenAt:
                   null,
 
-                registeredAt:
-                  serverTimestamp(),
-
                 updatedAt:
                   serverTimestamp(),
               }
             );
+
+            /*
+             * DEVICE OWNERSHIP
+             */
+
+            const deviceReference =
+              doc(
+                db,
+                "devices",
+                boardId
+              );
 
             transaction.update(
               deviceReference,
@@ -655,16 +1014,11 @@ function TeacherSmartBoardsPage() {
           }
         );
 
-        setLinkForm({
-          boardId: "",
-          pairingCode: "",
-          name: "",
-          room: "",
-        });
-
         setLinkDialogOpen(
           false
         );
+
+        resetLinkDialog();
       } catch (
         linkBoardError
       ) {
@@ -684,12 +1038,6 @@ function TeacherSmartBoardsPage() {
         );
       }
     };
-
-  /*
-   * =========================
-   * BOARD MANAGEMENT
-   * =========================
-   */
 
   const handleBoardAction =
     async () => {
@@ -714,10 +1062,13 @@ function TeacherSmartBoardsPage() {
           true
         );
 
-        setError("");
+        setError(
+          ""
+        );
 
         await runTransaction(
           db,
+
           async (
             transaction
           ) => {
@@ -770,7 +1121,7 @@ function TeacherSmartBoardsPage() {
               false
             ) {
               throw new Error(
-                "Link this board using its pairing code first."
+                "Link this board first."
               );
             }
 
@@ -803,13 +1154,16 @@ function TeacherSmartBoardsPage() {
               }
             );
 
-            if (isUnlink) {
+            if (
+              isUnlink
+            ) {
               transaction.update(
                 doc(
                   db,
                   "devices",
                   board.id
                 ),
+
                 {
                   teacherId:
                     "",
@@ -865,8 +1219,7 @@ function TeacherSmartBoardsPage() {
           </h2>
 
           <p>
-            Link and manage Smart Boards
-            assigned to your teacher account.
+            Link and manage Smart Analyzer Boards assigned to your teacher account.
           </p>
 
         </div>
@@ -874,15 +1227,9 @@ function TeacherSmartBoardsPage() {
         <button
           type="button"
           className="teacher-board-link-button"
-          onClick={() => {
-            setLinkError(
-              ""
-            );
-
-            setLinkDialogOpen(
-              true
-            );
-          }}
+          onClick={
+            openLinkDialog
+          }
         >
           + Link Smart Board
         </button>
@@ -919,7 +1266,24 @@ function TeacherSmartBoardsPage() {
           <section className="teacher-boards-empty">
 
             <div className="teacher-boards-empty-icon">
-              ▣
+
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <rect
+                  x="3"
+                  y="4"
+                  width="18"
+                  height="14"
+                  rx="2"
+                />
+
+                <path d="M8 22h8" />
+
+                <path d="M12 18v4" />
+              </svg>
+
             </div>
 
             <h3>
@@ -927,17 +1291,13 @@ function TeacherSmartBoardsPage() {
             </h3>
 
             <p>
-              Link a Mathalino Smart Board
-              using its Board ID and pairing
-              code.
+              Upload the QR image from a Mathalino Smart Board to link it securely to your teacher account.
             </p>
 
             <button
               type="button"
-              onClick={() =>
-                setLinkDialogOpen(
-                  true
-                )
+              onClick={
+                openLinkDialog
               }
             >
               Link Smart Board
@@ -949,250 +1309,218 @@ function TeacherSmartBoardsPage() {
       {!loading &&
         sortedBoards.length >
           0 && (
-          <section className="teacher-boards-grid">
+          <section className="teacher-boards-scroll">
 
-            {sortedBoards.map(
-              (
-                board
-              ) => {
-                const busy =
-                  isBoardBusy(
-                    board
-                  );
+            <div className="teacher-boards-grid">
 
-                const primaryAction =
-                  getBoardAction(
-                    board
-                  );
+              {sortedBoards.map(
+                (
+                  board
+                ) => {
+                  const busy =
+                    isBoardBusy(
+                      board
+                    );
 
-                const telemetry =
-                  telemetryByBoardId[
-                    board.id
-                  ];
+                  const primaryAction =
+                    getBoardAction(
+                      board
+                    );
 
-                const connectionStatus =
-                  getBoardConnectionStatus(
-                    telemetry,
-                    nowMs
-                  );
-
-                const boardDisplayText =
-                  getBoardDisplayText(
-                    telemetry,
-                    board.currentSessionId
-                  );
-
-                const showBoardScreen =
-                  Boolean(
-                    boardDisplayText
-                  ) ||
-                  busy;
-
-                return (
-                  <article
-                    key={
+                  const telemetry =
+                    telemetryByBoardId[
                       board.id
-                    }
-                    className="teacher-board-card"
-                  >
+                    ];
 
-                    <div className="teacher-board-card-top">
+                  const connectionStatus =
+                    getBoardConnectionStatus(
+                      telemetry,
+                      nowMs
+                    );
 
-                      <div>
+                  const boardDisplayText =
+                    getBoardDisplayText(
+                      telemetry,
+                      board.currentSessionId
+                    );
 
-                        <span className="teacher-board-label">
-                          SMART BOARD
-                        </span>
+                  const showBoardScreen =
+                    Boolean(
+                      boardDisplayText
+                    ) ||
+                    busy;
 
-                        <h3>
-                          {board.name ||
-                            board.id}
-                        </h3>
+                  return (
+                    <article
+                      key={
+                        board.id
+                      }
+                      className="teacher-board-card"
+                    >
 
-                        {board.room && (
-                          <p>
-                            {
-                              board.room
-                            }
-                          </p>
-                        )}
+                      <div className="teacher-board-card-top">
 
-                      </div>
+                        <div>
 
-                      <span
-                        className={
-                          busy
-                            ? "teacher-board-status busy"
-                            : board.enabled &&
-                                board.status ===
-                                  "available"
-                              ? "teacher-board-status available"
-                              : "teacher-board-status inactive"
-                        }
-                      >
-                        {getBoardAvailability(
-                          board
-                        )}
-                      </span>
+                          <span className="teacher-board-label">
+                            SMART BOARD
+                          </span>
 
-                    </div>
+                          <h3>
+                            {board.name ||
+                              board.id}
+                          </h3>
 
-                    <div className="teacher-board-info">
+                          {board.room && (
+                            <p>
+                              {
+                                board.room
+                              }
+                            </p>
+                          )}
 
-                      <div>
+                        </div>
 
-                        <span>
-                          BOARD ID
-                        </span>
-
-                        <strong>
-                          {
-                            board.id
-                          }
-                        </strong>
-
-                      </div>
-
-                      <div>
-
-                        <span>
-                          CONNECTION
-                        </span>
-
-                        <strong
+                        <span
                           className={
-                            connectionStatus ===
-                            "Connected"
-                              ? "teacher-board-connection connected"
-                              : connectionStatus ===
-                                  "Connection unknown"
-                                ? "teacher-board-connection unknown"
-                                : "teacher-board-connection stale"
+                            busy
+                              ? "teacher-board-status busy"
+                              : board.enabled &&
+                                  board.status ===
+                                    "available"
+                                ? "teacher-board-status available"
+                                : "teacher-board-status inactive"
                           }
                         >
-                          {
-                            connectionStatus
-                          }
-                        </strong>
+                          {getBoardAvailability(
+                            board
+                          )}
+                        </span>
 
                       </div>
 
-                      {busy && (
+                      <div className="teacher-board-info">
+
                         <div>
 
                           <span>
-                            CURRENT SESSION
+                            BOARD ID
                           </span>
 
                           <strong>
-                            {board.currentSessionId ||
-                              "Active"}
+                            {
+                              board.id
+                            }
                           </strong>
+
+                        </div>
+
+                        <div>
+
+                          <span>
+                            CONNECTION
+                          </span>
+
+                          <strong
+                            className={
+                              connectionStatus ===
+                              "Connected"
+                                ? "teacher-board-connection connected"
+                                : connectionStatus ===
+                                    "Connection unknown"
+                                  ? "teacher-board-connection unknown"
+                                  : "teacher-board-connection stale"
+                            }
+                          >
+                            {
+                              connectionStatus
+                            }
+                          </strong>
+
+                        </div>
+
+                      </div>
+
+                      {showBoardScreen && (
+                        <div className="teacher-board-screen-section">
+
+                          <span className="teacher-board-screen-label">
+                            {connectionStatus ===
+                            "Connected"
+                              ? "BOARD SCREEN"
+                              : "LAST BOARD SCREEN"}
+                          </span>
+
+                          <div className="teacher-board-screen">
+                            {boardDisplayText ||
+                              "Waiting for board..."}
+                          </div>
 
                         </div>
                       )}
 
-                    </div>
+                      <div className="teacher-board-actions">
 
-                    {showBoardScreen && (
-                      <div className="teacher-board-screen-section">
-
-                        <span className="teacher-board-screen-label">
-                          {connectionStatus ===
-                          "Connected"
-                            ? "BOARD SCREEN"
-                            : "LAST BOARD SCREEN"}
-                        </span>
-
-                        <div className="teacher-board-screen">
-
-                          {boardDisplayText ||
-                            "Waiting for board..."}
-
-                        </div>
-
-                      </div>
-                    )}
-
-                    <div className="teacher-board-actions">
-
-                      <button
-                        type="button"
-                        className="teacher-board-secondary-action"
-                        disabled={
-                          busy
-                        }
-                        onClick={() =>
-                          setActionTarget(
-                            {
+                        <button
+                          type="button"
+                          className="teacher-board-secondary-action"
+                          disabled={
+                            busy
+                          }
+                          onClick={() =>
+                            setActionTarget({
                               board,
 
                               action:
                                 primaryAction,
-                            }
-                          )
-                        }
-                      >
-                        {getActionLabel(
-                          primaryAction
-                        )}
-                      </button>
+                            })
+                          }
+                        >
+                          {getActionLabel(
+                            primaryAction
+                          )}
+                        </button>
 
-                      <button
-                        type="button"
-                        className="teacher-board-danger-action"
-                        disabled={
-                          busy
-                        }
-                        onClick={() =>
-                          setActionTarget(
-                            {
+                        <button
+                          type="button"
+                          className="teacher-board-danger-action"
+                          disabled={
+                            busy
+                          }
+                          onClick={() =>
+                            setActionTarget({
                               board,
 
                               action:
                                 "unlink",
-                            }
-                          )
-                        }
-                      >
-                        Unlink
-                      </button>
+                            })
+                          }
+                        >
+                          Unlink
+                        </button>
 
-                    </div>
+                      </div>
 
-                    {busy && (
-                      <p className="teacher-board-busy-note">
-                        Complete or cancel the
-                        active learning session
-                        before changing this
-                        board.
-                      </p>
-                    )}
+                      {busy && (
+                        <p className="teacher-board-busy-note">
+                          Complete or cancel the active learning session before changing this board.
+                        </p>
+                      )}
 
-                  </article>
-                );
-              }
-            )}
+                    </article>
+                  );
+                }
+              )}
+
+            </div>
 
           </section>
         )}
 
-      {/* =========================
-          LINK BOARD DIALOG
-          ========================= */}
-
       {linkDialogOpen && (
-        <div
-          className="teacher-board-modal-backdrop"
-          role="presentation"
-        >
+        <div className="teacher-board-modal-backdrop">
 
-          <div
-            className="teacher-board-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="link-board-title"
-          >
+          <div className="teacher-board-modal teacher-board-link-modal">
 
             <div className="teacher-board-modal-header">
 
@@ -1202,9 +1530,13 @@ function TeacherSmartBoardsPage() {
                   SMART BOARD
                 </span>
 
-                <h3 id="link-board-title">
+                <h3>
                   Link Smart Board
                 </h3>
+
+                <p>
+                  Upload the QR image provided for the Smart Board.
+                </p>
 
               </div>
 
@@ -1212,14 +1544,12 @@ function TeacherSmartBoardsPage() {
                 type="button"
                 className="teacher-board-modal-close"
                 disabled={
-                  linking
+                  linking ||
+                  readingQr
                 }
-                onClick={() =>
-                  setLinkDialogOpen(
-                    false
-                  )
+                onClick={
+                  closeLinkDialog
                 }
-                aria-label="Close"
               >
                 ×
               </button>
@@ -1228,89 +1558,134 @@ function TeacherSmartBoardsPage() {
 
             <div className="teacher-board-form">
 
-              <div className="teacher-board-form-field">
-
-                <label htmlFor="board-id">
-                  Board ID
-                </label>
+              <section className="teacher-board-qr-section">
 
                 <input
-                  id="board-id"
-                  type="text"
-                  value={
-                    linkForm.boardId
+                  ref={
+                    fileInputReference
                   }
-                  placeholder="Example: MATHBOARD01"
-                  disabled={
-                    linking
-                  }
+                  type="file"
+                  accept="image/*"
+                  className="teacher-board-qr-file-input"
                   onChange={(
                     event
-                  ) =>
-                    setLinkForm(
-                      (
-                        current
-                      ) => ({
-                        ...current,
+                  ) => {
+                    const file =
+                      event.target.files?.[
+                        0
+                      ] ??
+                      null;
 
-                        boardId:
-                          event.target.value,
-                      })
-                    )
-                  }
+                    void handleQrImage(
+                      file
+                    );
+
+                    event.target.value =
+                      "";
+                  }}
                 />
 
-              </div>
+                <div className="teacher-board-qr-icon">
+                  QR
+                </div>
+
+                <div className="teacher-board-qr-copy">
+
+                  <span>
+                    BOARD QR
+                  </span>
+
+                  <h4>
+                    {linkForm.boardId
+                      ? "QR Image ready"
+                      : "Upload QR Image"}
+                  </h4>
+
+                  <p>
+                    Upload a photo or screenshot containing the Smart Board QR.
+                  </p>
+
+                </div>
+
+                <button
+                  type="button"
+                  className="teacher-board-qr-upload"
+                  disabled={
+                    linking ||
+                    readingQr
+                  }
+                  onClick={() =>
+                    fileInputReference.current?.click()
+                  }
+                >
+                  {readingQr
+                    ? "Reading..."
+                    : linkForm.boardId
+                      ? "Replace QR"
+                      : "Choose Image"}
+                </button>
+
+              </section>
+
+              {linkForm.boardId &&
+                linkForm.qrToken && (
+                <section className="teacher-board-qr-result">
+
+                  <div className="teacher-board-qr-success-icon">
+                    ✓
+                  </div>
+
+                  <div className="teacher-board-qr-result-copy">
+
+                    <span>
+                      QR READ SUCCESSFULLY
+                    </span>
+
+                    <strong>
+                      {
+                        linkForm.boardId
+                      }
+                    </strong>
+
+                    <small>
+                      QR token:{" "}
+                      {maskedQrToken(
+                        linkForm.qrToken
+                      )}
+                    </small>
+
+                    {qrFileName && (
+                      <small>
+                        Image:{" "}
+                        {
+                          qrFileName
+                        }
+                      </small>
+                    )}
+
+                  </div>
+
+                </section>
+              )}
 
               <div className="teacher-board-form-field">
 
-                <label htmlFor="pairing-code">
-                  Pairing Code
-                </label>
-
-                <input
-                  id="pairing-code"
-                  type="password"
-                  value={
-                    linkForm.pairingCode
-                  }
-                  placeholder="16-character pairing code"
-                  disabled={
-                    linking
-                  }
-                  onChange={(
-                    event
-                  ) =>
-                    setLinkForm(
-                      (
-                        current
-                      ) => ({
-                        ...current,
-
-                        pairingCode:
-                          event.target.value,
-                      })
-                    )
-                  }
-                />
-
-              </div>
-
-              <div className="teacher-board-form-field">
-
-                <label htmlFor="board-name">
+                <label>
                   Board Name
                 </label>
 
                 <input
-                  id="board-name"
                   type="text"
                   value={
                     linkForm.name
                   }
                   placeholder="Example: Grade 2 Board"
                   disabled={
-                    linking
+                    linking ||
+                    !linkForm.boardId
+                  }
+                  maxLength={
+                    80
                   }
                   onChange={(
                     event
@@ -1332,19 +1707,25 @@ function TeacherSmartBoardsPage() {
 
               <div className="teacher-board-form-field">
 
-                <label htmlFor="board-room">
-                  Room
+                <label>
+                  Room{" "}
+                  <span className="teacher-board-optional">
+                    (optional)
+                  </span>
                 </label>
 
                 <input
-                  id="board-room"
                   type="text"
                   value={
                     linkForm.room
                   }
-                  placeholder="Optional room name"
+                  placeholder="Example: Room 3A"
                   disabled={
-                    linking
+                    linking ||
+                    !linkForm.boardId
+                  }
+                  maxLength={
+                    80
                   }
                   onChange={(
                     event
@@ -1364,11 +1745,20 @@ function TeacherSmartBoardsPage() {
 
               </div>
 
+              <div className="teacher-board-link-note">
+
+                <strong>
+                  How linking works
+                </strong>
+
+                <p>
+                  The QR identifies the Smart Board. Your signed-in teacher account is linked automatically, so no teacher UID or pairing code needs to be entered.
+                </p>
+
+              </div>
+
               {linkError && (
-                <div
-                  className="teacher-board-form-error"
-                  role="alert"
-                >
+                <div className="teacher-board-form-error">
                   {linkError}
                 </div>
               )}
@@ -1381,12 +1771,11 @@ function TeacherSmartBoardsPage() {
                 type="button"
                 className="teacher-board-modal-cancel"
                 disabled={
-                  linking
+                  linking ||
+                  readingQr
                 }
-                onClick={() =>
-                  setLinkDialogOpen(
-                    false
-                  )
+                onClick={
+                  closeLinkDialog
                 }
               >
                 Cancel
@@ -1396,7 +1785,11 @@ function TeacherSmartBoardsPage() {
                 type="button"
                 className="teacher-board-modal-confirm"
                 disabled={
-                  linking
+                  linking ||
+                  readingQr ||
+                  !linkForm.boardId ||
+                  !linkForm.qrToken ||
+                  !linkForm.name.trim()
                 }
                 onClick={() => {
                   void handleLinkBoard();
@@ -1414,21 +1807,10 @@ function TeacherSmartBoardsPage() {
         </div>
       )}
 
-      {/* =========================
-          BOARD ACTION DIALOG
-          ========================= */}
-
       {actionTarget && (
-        <div
-          className="teacher-board-modal-backdrop"
-          role="presentation"
-        >
+        <div className="teacher-board-modal-backdrop">
 
-          <div
-            className="teacher-board-modal teacher-board-confirm-modal"
-            role="dialog"
-            aria-modal="true"
-          >
+          <div className="teacher-board-modal teacher-board-confirm-modal">
 
             <span className="teacher-board-confirm-label">
               CONFIRM ACTION

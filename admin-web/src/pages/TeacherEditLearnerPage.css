@@ -58,10 +58,11 @@
 
 .teacher-edit-learner-card {
   width: 100%;
+  max-width: 1000px;
 
-  max-width: 900px;
+  box-sizing: border-box;
 
-  padding: 26px;
+  padding: 28px;
 
   border: 1px solid #d7e2df;
   border-radius: 18px;
@@ -70,7 +71,7 @@
 }
 
 .teacher-edit-learner-section-title {
-  margin-bottom: 21px;
+  margin-bottom: 24px;
 }
 
 .teacher-edit-learner-section-title span {
@@ -91,7 +92,15 @@
 
   color: #153844;
 
-  font-size: 18px;
+  font-size: 19px;
+}
+
+.teacher-edit-learner-section-title p {
+  margin: 6px 0 0;
+
+  color: #71838b;
+
+  font-size: 11px;
 }
 
 /* =========================
@@ -104,15 +113,22 @@
   grid-template-columns:
     repeat(
       2,
-      minmax(0, 1fr)
+      minmax(
+        0,
+        1fr
+      )
     );
 
-  gap: 17px;
+  gap:
+    20px
+    18px;
 }
 
 .teacher-edit-learner-field {
   display: flex;
   flex-direction: column;
+
+  min-width: 0;
 
   gap: 7px;
 }
@@ -123,7 +139,9 @@
 }
 
 .teacher-edit-learner-field label {
-  color: #70848a;
+  display: block;
+
+  color: #61777e;
 
   font-size: 9px;
   font-weight: 800;
@@ -131,32 +149,81 @@
   letter-spacing: 1.1px;
 }
 
-.teacher-edit-learner-field input {
+.teacher-edit-learner-field input,
+.teacher-edit-learner-field select {
   width: 100%;
-  height: 44px;
+  height: 46px;
 
   box-sizing: border-box;
-
-  padding: 0 13px;
 
   border: 1px solid #cbd9d6;
   border-radius: 11px;
 
   outline: none;
 
-  background: #ffffff;
+  background-color: #ffffff;
 
   color: #153844;
 
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
 }
 
-.teacher-edit-learner-field input:focus {
+.teacher-edit-learner-field input {
+  padding:
+    0
+    13px;
+}
+
+/* CUSTOM DROPDOWN */
+
+.teacher-edit-learner-field select {
+  padding:
+    0
+    44px
+    0
+    13px;
+
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23536a72' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  background-repeat:
+    no-repeat;
+
+  background-position:
+    right 13px center;
+
+  background-size:
+    14px
+    14px;
+
+  cursor: pointer;
+}
+
+.teacher-edit-learner-field input::placeholder {
+  color: #839399;
+
+  opacity: 1;
+}
+
+.teacher-edit-learner-field input:hover:not(:disabled),
+.teacher-edit-learner-field select:hover:not(:disabled) {
+  border-color: #9dbdb7;
+}
+
+.teacher-edit-learner-field input:focus,
+.teacher-edit-learner-field select:focus {
   border-color: #007d72;
 
   box-shadow:
-    0 0 0 3px
+    0
+    0
+    0
+    3px
     rgba(
       0,
       125,
@@ -165,14 +232,55 @@
     );
 }
 
-.teacher-edit-learner-field input:disabled {
-  background: #f6f8f8;
+.teacher-edit-learner-field input:disabled,
+.teacher-edit-learner-field select:disabled {
+  background-color: #f5f8f7;
+
+  color: #71838b;
+
+  cursor: not-allowed;
 }
 
 .teacher-edit-learner-field small {
-  color: #a23a33;
+  min-height: 13px;
 
+  color: #71838b;
+
+  font-size: 9px;
+
+  line-height: 1.45;
+}
+
+.teacher-edit-learner-field small.error {
+  color: #a23a33;
+}
+
+/* =========================
+   MANAGE SECTIONS
+   ========================= */
+
+.teacher-edit-learner-manage-sections {
+  width: fit-content;
+
+  margin-top: 2px;
+
+  padding: 0;
+
+  border: none;
+
+  background: transparent;
+
+  color: #007d72;
+
+  font: inherit;
   font-size: 10px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-edit-learner-manage-sections:hover {
+  text-decoration: underline;
 }
 
 /* =========================
@@ -194,9 +302,11 @@
 
 .teacher-edit-learner-cancel,
 .teacher-edit-learner-save {
-  min-height: 39px;
+  min-height: 40px;
 
-  padding: 0 18px;
+  padding:
+    0
+    19px;
 
   border-radius: 20px;
 
@@ -223,6 +333,10 @@
   color: #ffffff;
 }
 
+.teacher-edit-learner-cancel:hover:not(:disabled) {
+  background: #f5f8f7;
+}
+
 .teacher-edit-learner-save:hover:not(:disabled) {
   background: #006d64;
 }
@@ -239,9 +353,15 @@
    ========================= */
 
 .teacher-edit-learner-error {
+  max-width: 1000px;
+
+  box-sizing: border-box;
+
   margin-bottom: 18px;
 
-  padding: 11px 14px;
+  padding:
+    11px
+    14px;
 
   border: 1px solid #efc4c0;
   border-radius: 10px;
@@ -265,13 +385,19 @@
    RESPONSIVE
    ========================= */
 
-@media (max-width: 650px) {
+@media (max-width: 700px) {
   .teacher-edit-learner-grid {
     grid-template-columns: 1fr;
   }
 
   .teacher-edit-learner-field.full {
     grid-column: auto;
+  }
+}
+
+@media (max-width: 500px) {
+  .teacher-edit-learner-card {
+    padding: 20px;
   }
 
   .teacher-edit-learner-actions {

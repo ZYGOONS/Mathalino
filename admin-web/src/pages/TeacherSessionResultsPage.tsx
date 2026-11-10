@@ -173,7 +173,7 @@ function formatDate(
 
   return timestamp
     .toDate()
-    .toLocaleString(
+    .toLocaleDateString(
       "en-US",
       {
         year:
@@ -184,12 +184,6 @@ function formatDate(
 
         day:
           "numeric",
-
-        hour:
-          "numeric",
-
-        minute:
-          "2-digit",
       }
     );
 }
@@ -251,9 +245,9 @@ function topicSummary(
             `${records.length} ${
               records.length ===
               1
-                ? "session"
-                : "sessions"
-            } · Score unavailable`,
+                ? "activity"
+                : "activities"
+            }. Score unavailable.`,
         };
       }
 
@@ -290,14 +284,14 @@ function topicSummary(
         topic,
 
         text:
-          `${correct} / ${totalQuestions} correct · ${records.length} ${
+          `${correct} of ${totalQuestions} correct in ${records.length} ${
             records.length ===
             1
-              ? "session"
-              : "sessions"
-          }${
+              ? "activity"
+              : "activities"
+          }. Includes correct answers after retries.${
             unavailable
-              ? " · Some scores unavailable"
+              ? " Some scores are unavailable."
               : ""
           }`,
       };
@@ -390,12 +384,6 @@ function TeacherSessionResultsPage() {
     setError,
   ] =
     useState("");
-
-  /*
-   * =========================
-   * LOAD COMPLETED SESSIONS
-   * =========================
-   */
 
   useEffect(() => {
     if (!learnerId) {
@@ -631,7 +619,7 @@ function TeacherSessionResultsPage() {
                 );
 
                 setError(
-                  "Could not load results. Check your connection and permissions."
+                  "Could not load results."
                 );
 
                 setLoading(
@@ -669,12 +657,6 @@ function TeacherSessionResultsPage() {
         selectedSessionId,
       ]
     );
-
-  /*
-   * =========================
-   * LOAD QUESTION RESPONSES
-   * =========================
-   */
 
   useEffect(() => {
     if (
@@ -928,7 +910,7 @@ function TeacherSessionResultsPage() {
         >
           ←{" "}
           {selectedSessionId
-            ? "Session Results"
+            ? "Results"
             : "Learner Performance"}
         </button>
 
@@ -937,13 +919,11 @@ function TeacherSessionResultsPage() {
         </span>
 
         <h2>
-          Session Results
+          Results
         </h2>
 
         <p>
-          Review completed Smart Board
-          sessions and question-by-question
-          results.
+          Review completed activities and question results.
         </p>
 
       </div>
@@ -972,15 +952,11 @@ function TeacherSessionResultsPage() {
               <section className="teacher-results-empty">
 
                 <h3>
-                  No detailed sessions yet
+                  No results yet
                 </h3>
 
                 <p>
-                  Older assignment summaries
-                  may not have question
-                  records. Complete a learning
-                  session to see its detailed
-                  results here.
+                  Complete an activity to see question results here.
                 </p>
 
               </section>
@@ -993,7 +969,7 @@ function TeacherSessionResultsPage() {
                 <section className="teacher-results-topic-summary">
 
                   <h3>
-                    Results by Topic
+                    Results by topic
                   </h3>
 
                   {summaries.map(
@@ -1030,9 +1006,7 @@ function TeacherSessionResultsPage() {
                     </summary>
 
                     <p>
-                      Correct includes answers
-                      reached within the three
-                      allowed attempts.
+                      Correct answers include answers solved after retries, up to 3 attempts.
                     </p>
 
                   </details>
@@ -1067,12 +1041,12 @@ function TeacherSessionResultsPage() {
 
                           <span>
                             {session.learnerName ||
-                              "Learner name not recorded"}
+                              "Learner name unavailable"}
                           </span>
 
                           <small>
                             {session.topic ||
-                              "Topic not recorded"}{" "}
+                              "Topic unavailable"}{" "}
                             ·{" "}
                             {formatDate(
                               session.endedAt
@@ -1086,7 +1060,7 @@ function TeacherSessionResultsPage() {
                           <strong>
                             {session.score ??
                               "—"}{" "}
-                            /{" "}
+                            of{" "}
                             {
                               session.totalQuestions
                             }
@@ -1131,15 +1105,15 @@ function TeacherSessionResultsPage() {
 
               <p>
                 {selectedSession.learnerName ||
-                  "Learner name not recorded"}
+                  "Learner name unavailable"}
               </p>
 
               <p className="teacher-results-session-meta">
                 {selectedSession.topic ||
-                  "Topic not recorded"}{" "}
+                  "Topic unavailable"}{" "}
                 ·{" "}
                 {selectedSession.boardName ||
-                  "Board not recorded"}
+                  "Board unavailable"}
               </p>
 
               <div className="teacher-results-big-score">
@@ -1147,7 +1121,7 @@ function TeacherSessionResultsPage() {
                 <strong>
                   {selectedSession.score ??
                     "—"}{" "}
-                  /{" "}
+                  of{" "}
                   {
                     selectedSession.totalQuestions
                   }
@@ -1167,8 +1141,8 @@ function TeacherSessionResultsPage() {
                 }
               >
                 {selectedSession.resultSynced
-                  ? "Saved to learner progress"
-                  : "Progress sync pending"}
+                  ? "Saved to progress"
+                  : "Sync pending"}
               </div>
 
               <details className="teacher-results-details">
@@ -1178,10 +1152,7 @@ function TeacherSessionResultsPage() {
                 </summary>
 
                 <p>
-                  Times are recorded per
-                  submission, not added
-                  together. Missing times are
-                  marked “Not recorded”.
+                  Each attempt has its own time. Missing times show “Not recorded”.
                 </p>
 
               </details>
@@ -1199,16 +1170,15 @@ function TeacherSessionResultsPage() {
                 selectedSession.totalQuestions && (
                 <div className="teacher-results-warning">
 
-                  Some question records are
-                  missing (
+                  Some question data is missing (
                   {
                     responses.length
                   }{" "}
-                  /{" "}
+                  of{" "}
                   {
                     selectedSession.totalQuestions
-                  }
-                  ).
+                  }{" "}
+                  recorded).
 
                 </div>
               )}
@@ -1272,7 +1242,7 @@ function TeacherSessionResultsPage() {
                       </div>
 
                       <p className="teacher-results-latest-time">
-                        Latest time:{" "}
+                        Last response time:{" "}
                         {formatDuration(
                           response.responseTimeMillis
                         )}
@@ -1281,8 +1251,7 @@ function TeacherSessionResultsPage() {
                       <details className="teacher-results-details answers">
 
                         <summary>
-                          View answers and
-                          attempts
+                          Answers & attempts
                         </summary>
 
                         <div className="teacher-results-answer-details">
@@ -1306,7 +1275,12 @@ function TeacherSessionResultsPage() {
                                 ? "Correct"
                                 : response.isCorrect ===
                                     false
-                                  ? "Incorrect — attempts exhausted"
+                                  ? `Incorrect after ${response.attemptCount} ${
+                                      response.attemptCount ===
+                                      1
+                                        ? "try"
+                                        : "tries"
+                                    }`
                                   : "Outcome not recorded"}
                             </strong>
                           </p>
@@ -1321,18 +1295,17 @@ function TeacherSessionResultsPage() {
                           </p>
 
                           <p>
-                            Attempts used:{" "}
+                            Attempts:{" "}
                             {
                               response.attemptCount
                             }{" "}
-                            / 3
+                            of 3
                           </p>
 
                           {answers.length ===
                             0 && (
                             <p>
-                              Submitted answers:
-                              Not recorded
+                              Answers: Not recorded
                             </p>
                           )}
 
@@ -1392,7 +1365,7 @@ function TeacherSessionResultsPage() {
                                   </span>
 
                                   <span>
-                                    Recorded time:{" "}
+                                    Time:{" "}
                                     {formatDuration(
                                       responseTime
                                     )}
@@ -1404,8 +1377,7 @@ function TeacherSessionResultsPage() {
                           )}
 
                           <p>
-                            Latest response
-                            time:{" "}
+                            Last response time:{" "}
                             <strong>
                               {formatDuration(
                                 response.responseTimeMillis

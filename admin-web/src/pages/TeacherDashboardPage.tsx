@@ -15,11 +15,9 @@ import {
 import {
   collection,
   doc,
-  getDoc,
   onSnapshot,
   query,
   where,
-  type Timestamp,
 } from "firebase/firestore";
 
 import {
@@ -31,72 +29,64 @@ import TeacherLayout from "../components/TeacherLayout";
 
 import "./TeacherDashboardPage.css";
 
-/*
- * =========================
- * ICONS
- * =========================
- */
-
-function CreateLearnerIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle
-        cx="9"
-        cy="7"
-        r="4"
-      />
-      <path d="M19 8v6" />
-      <path d="M22 11h-6" />
-    </svg>
-  );
+interface TeacherProfile {
+  firstName: string;
+  middleInitial: string;
+  lastName: string;
+  school: string;
 }
 
-function CreateActivityIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect
-        x="4"
-        y="3"
-        width="16"
-        height="18"
-        rx="2"
-      />
-
-      <path d="M9 3v3h6V3" />
-
-      <path d="M12 10v6" />
-
-      <path d="M9 13h6" />
-    </svg>
-  );
+interface Learner {
+  status: string;
 }
 
-function LearnersIcon() {
+interface Activity {
+  status: string;
+
+  libraryVisible: boolean;
+  trashed: boolean;
+}
+
+interface BoardRecord {
+  status: string;
+}
+
+interface GuardianRequest {
+  status: string;
+}
+
+interface LiveSession {
+  status: string;
+}
+
+function normalizeStatus(
+  value: string
+): string {
+  return value
+    .trim()
+    .toLowerCase();
+}
+
+function teacherName(
+  profile: TeacherProfile
+): string {
+  return [
+    profile.firstName,
+
+    profile.middleInitial
+      ? `${profile.middleInitial}.`
+      : "",
+
+    profile.lastName,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function UsersIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
       aria-hidden="true"
     >
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -114,15 +104,56 @@ function LearnersIcon() {
   );
 }
 
-function SmartBoardIcon() {
+function UserPlusIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M15 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+
+      <circle
+        cx="8"
+        cy="7"
+        r="4"
+      />
+
+      <path d="M19 8v6" />
+
+      <path d="M16 11h6" />
+    </svg>
+  );
+}
+
+function AssignmentIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <rect
+        x="4"
+        y="3"
+        width="16"
+        height="18"
+        rx="2"
+      />
+
+      <path d="M8 7h8" />
+
+      <path d="M8 11h5" />
+
+      <path d="M8 15h4" />
+
+      <path d="m15 16 2 2 4-4" />
+    </svg>
+  );
+}
+
+function BoardIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
       aria-hidden="true"
     >
       <rect
@@ -137,7 +168,59 @@ function SmartBoardIcon() {
 
       <path d="M12 17v4" />
 
-      <path d="m9 10 2 2 4-4" />
+      <path d="M8 10h8" />
+    </svg>
+  );
+}
+
+function PulseIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M3 12h4l2-5 4 10 2-5h6" />
+    </svg>
+  );
+}
+
+function SectionsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <rect
+        x="3"
+        y="4"
+        width="8"
+        height="7"
+        rx="1"
+      />
+
+      <rect
+        x="13"
+        y="4"
+        width="8"
+        height="7"
+        rx="1"
+      />
+
+      <rect
+        x="3"
+        y="13"
+        width="8"
+        height="7"
+        rx="1"
+      />
+
+      <rect
+        x="13"
+        y="13"
+        width="8"
+        height="7"
+        rx="1"
+      />
     </svg>
   );
 }
@@ -146,241 +229,41 @@ function GuardianIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
 
       <path d="m9 12 2 2 4-4" />
     </svg>
   );
 }
 
-function LiveSessionIcon() {
+function ArrowIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M3 12h4l2-6 4 12 2-6h6" />
+      <path d="M5 12h14" />
+
+      <path d="m13 6 6 6-6 6" />
     </svg>
   );
 }
-
-/*
- * =========================
- * TYPES
- * =========================
- */
-
-interface TeacherProfile {
-  name: string;
-  school: string;
-}
-
-interface Learner {
-  id: string;
-  status: string;
-}
-
-interface Activity {
-  id: string;
-
-  status: string;
-
-  libraryVisible: boolean;
-  trashed: boolean;
-}
-
-interface GuardianRequest {
-  id: string;
-  status: string;
-}
-
-interface SmartBoard {
-  id: string;
-
-  name: string;
-  room: string;
-
-  status: string;
-
-  enabled: boolean;
-  linked: boolean;
-
-  currentSessionId:
-    | string
-    | null;
-}
-
-interface LiveSession {
-  id: string;
-
-  learnerId: string;
-  learnerName: string;
-
-  assignmentId:
-    | string
-    | null;
-
-  activityTitle: string;
-
-  topic: string;
-
-  status: string;
-
-  currentQuestion: number;
-  totalQuestions: number;
-
-  correctAnswers: number;
-
-  score:
-    | number
-    | null;
-
-  accuracyPercent:
-    | number
-    | null;
-
-  endedAt:
-    | Timestamp
-    | null;
-}
-
-/*
- * =========================
- * HELPERS
- * =========================
- */
-
-function getTeacherName(
-  data:
-    Record<
-      string,
-      unknown
-    >
-): string {
-  if (
-    typeof data.fullName ===
-      "string" &&
-    data.fullName.trim()
-  ) {
-    return data.fullName.trim();
-  }
-
-  if (
-    typeof data.displayName ===
-      "string" &&
-    data.displayName.trim()
-  ) {
-    return data.displayName.trim();
-  }
-
-  const firstName =
-    typeof data.firstName ===
-    "string"
-      ? data.firstName
-      : "";
-
-  const middleInitial =
-    typeof data.middleInitial ===
-    "string"
-      ? data.middleInitial
-      : "";
-
-  const lastName =
-    typeof data.lastName ===
-    "string"
-      ? data.lastName
-      : "";
-
-  const name = [
-    firstName,
-    middleInitial,
-    lastName,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-
-  return (
-    name ||
-    "Teacher"
-  );
-}
-
-function formatDateTime(
-  timestamp:
-    Timestamp | null
-): string {
-  if (!timestamp) {
-    return "Date unavailable";
-  }
-
-  return timestamp
-    .toDate()
-    .toLocaleString(
-      "en-US",
-      {
-        month:
-          "short",
-
-        day:
-          "numeric",
-
-        year:
-          "numeric",
-
-        hour:
-          "numeric",
-
-        minute:
-          "2-digit",
-      }
-    );
-}
-
-function isBoardBusy(
-  board: SmartBoard
-): boolean {
-  return (
-    board.status ===
-      "in_session" ||
-    Boolean(
-      board.currentSessionId
-    )
-  );
-}
-
-/*
- * =========================
- * PAGE
- * =========================
- */
 
 function TeacherDashboardPage() {
   const navigate =
     useNavigate();
 
   const [
-    teacher,
-    setTeacher,
+    profile,
+    setProfile,
   ] =
     useState<TeacherProfile>({
-      name:
-        "Teacher",
-
-      school:
-        "",
+      firstName: "",
+      middleInitial: "",
+      lastName: "",
+      school: "",
     });
 
   const [
@@ -400,6 +283,14 @@ function TeacherDashboardPage() {
     );
 
   const [
+    boards,
+    setBoards,
+  ] =
+    useState<BoardRecord[]>(
+      []
+    );
+
+  const [
     guardianRequests,
     setGuardianRequests,
   ] =
@@ -408,56 +299,18 @@ function TeacherDashboardPage() {
     >([]);
 
   const [
-    boards,
-    setBoards,
-  ] =
-    useState<
-      SmartBoard[]
-    >([]);
-
-  const [
-    sessions,
-    setSessions,
+    liveSessions,
+    setLiveSessions,
   ] =
     useState<
       LiveSession[]
     >([]);
 
   const [
-    profileLoaded,
-    setProfileLoaded,
+    loading,
+    setLoading,
   ] =
-    useState(false);
-
-  const [
-    learnersLoaded,
-    setLearnersLoaded,
-  ] =
-    useState(false);
-
-  const [
-    activitiesLoaded,
-    setActivitiesLoaded,
-  ] =
-    useState(false);
-
-  const [
-    requestsLoaded,
-    setRequestsLoaded,
-  ] =
-    useState(false);
-
-  const [
-    boardsLoaded,
-    setBoardsLoaded,
-  ] =
-    useState(false);
-
-  const [
-    sessionsLoaded,
-    setSessionsLoaded,
-  ] =
-    useState(false);
+    useState(true);
 
   const [
     error,
@@ -467,11 +320,15 @@ function TeacherDashboardPage() {
 
   /*
    * =========================
-   * LOAD
+   * REAL-TIME DASHBOARD DATA
    * =========================
    */
 
   useEffect(() => {
+    let unsubscribeProfile:
+      | (() => void)
+      | undefined;
+
     let unsubscribeLearners:
       | (() => void)
       | undefined;
@@ -480,22 +337,22 @@ function TeacherDashboardPage() {
       | (() => void)
       | undefined;
 
-    let unsubscribeRequests:
-      | (() => void)
-      | undefined;
-
     let unsubscribeBoards:
       | (() => void)
       | undefined;
 
-    let unsubscribeSessions:
+    let unsubscribeGuardianRequests:
+      | (() => void)
+      | undefined;
+
+    let unsubscribeLiveSessions:
       | (() => void)
       | undefined;
 
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
-        async (
+        (
           user
         ) => {
           if (!user) {
@@ -504,84 +361,74 @@ function TeacherDashboardPage() {
             return;
           }
 
-          setError("");
+          setLoading(
+            true
+          );
 
-          setProfileLoaded(false);
-          setLearnersLoaded(false);
-          setActivitiesLoaded(false);
-          setRequestsLoaded(false);
-          setBoardsLoaded(false);
-          setSessionsLoaded(false);
+          setError(
+            ""
+          );
 
           /*
-           * TEACHER
+           * TEACHER PROFILE
            */
 
-          try {
-            const teacherSnapshot =
-              await getDoc(
-                doc(
-                  db,
-                  "users",
-                  user.uid
-                )
-              );
+          unsubscribeProfile =
+            onSnapshot(
+              doc(
+                db,
+                "users",
+                user.uid
+              ),
 
-            if (
-              teacherSnapshot.exists()
-            ) {
-              const data =
-                teacherSnapshot.data();
+              (
+                snapshot
+              ) => {
+                if (
+                  !snapshot.exists()
+                ) {
+                  return;
+                }
 
-              setTeacher({
-                name:
-                  getTeacherName(
-                    data
-                  ),
+                const data =
+                  snapshot.data();
 
-                school:
-                  typeof data.school ===
-                    "string"
-                    ? data.school
-                    : typeof data.schoolName ===
-                        "string"
-                      ? data.schoolName
-                      : "",
-              });
-            } else {
-              setTeacher({
-                name:
-                  user.displayName ||
-                  "Teacher",
+                setProfile({
+                  firstName:
+                    String(
+                      data.firstName ??
+                        ""
+                    ),
 
-                school:
-                  "",
-              });
-            }
-          } catch (
-            profileError
-          ) {
-            console.error(
-              profileError
+                  middleInitial:
+                    String(
+                      data.middleInitial ??
+                        ""
+                    ),
+
+                  lastName:
+                    String(
+                      data.lastName ??
+                        ""
+                    ),
+
+                  school:
+                    String(
+                      data.school ??
+                        ""
+                    ),
+                });
+              },
+
+              (
+                snapshotError
+              ) => {
+                console.error(
+                  "Could not load teacher profile:",
+                  snapshotError
+                );
+              }
             );
-
-            setTeacher({
-              name:
-                user.displayName ||
-                "Teacher",
-
-              school:
-                "",
-            });
-
-            setError(
-              "Some dashboard information could not be loaded."
-            );
-          } finally {
-            setProfileLoaded(
-              true
-            );
-          }
 
           /*
            * LEARNERS
@@ -601,33 +448,39 @@ function TeacherDashboardPage() {
                   user.uid
                 )
               ),
+
               (
                 snapshot
               ) => {
                 setLearners(
                   snapshot.docs.map(
                     (
-                      document
-                    ) => ({
-                      id:
-                        document.id,
+                      learnerDocument
+                    ): Learner => {
+                      const data =
+                        learnerDocument.data();
 
-                      status:
-                        document.data()
-                          .status ??
-                        "active",
-                    })
+                      return {
+                        status:
+                          String(
+                            data.status ??
+                              "active"
+                          ),
+                      };
+                    }
                   )
                 );
 
-                setLearnersLoaded(
-                  true
+                setLoading(
+                  false
                 );
               },
+
               (
                 snapshotError
               ) => {
                 console.error(
+                  "Could not load learners:",
                   snapshotError
                 );
 
@@ -635,8 +488,8 @@ function TeacherDashboardPage() {
                   "Some dashboard information could not be loaded."
                 );
 
-                setLearnersLoaded(
-                  true
+                setLoading(
+                  false
                 );
               }
             );
@@ -659,24 +512,24 @@ function TeacherDashboardPage() {
                   user.uid
                 )
               ),
+
               (
                 snapshot
               ) => {
                 setActivities(
                   snapshot.docs.map(
                     (
-                      document
-                    ) => {
+                      activityDocument
+                    ): Activity => {
                       const data =
-                        document.data();
+                        activityDocument.data();
 
                       return {
-                        id:
-                          document.id,
-
                         status:
-                          data.status ??
-                          "active",
+                          String(
+                            data.status ??
+                              "active"
+                          ),
 
                         libraryVisible:
                           data.libraryVisible !==
@@ -689,88 +542,11 @@ function TeacherDashboardPage() {
                     }
                   )
                 );
-
-                setActivitiesLoaded(
-                  true
-                );
-              },
-              (
-                snapshotError
-              ) => {
-                console.error(
-                  snapshotError
-                );
-
-                setError(
-                  "Some dashboard information could not be loaded."
-                );
-
-                setActivitiesLoaded(
-                  true
-                );
               }
             );
 
           /*
-           * GUARDIAN REQUESTS
-           */
-
-          unsubscribeRequests =
-            onSnapshot(
-              query(
-                collection(
-                  db,
-                  "guardianRequests"
-                ),
-
-                where(
-                  "teacherId",
-                  "==",
-                  user.uid
-                )
-              ),
-              (
-                snapshot
-              ) => {
-                setGuardianRequests(
-                  snapshot.docs.map(
-                    (
-                      document
-                    ) => ({
-                      id:
-                        document.id,
-
-                      status:
-                        document.data()
-                          .status ??
-                        "pending",
-                    })
-                  )
-                );
-
-                setRequestsLoaded(
-                  true
-                );
-              },
-              (
-                snapshotError
-              ) => {
-                console.error(
-                  snapshotError
-                );
-
-                setError(
-                  "Some dashboard information could not be loaded."
-                );
-
-                setRequestsLoaded(
-                  true
-                );
-              }
-            );
-
-          /*
-           * BOARDS
+           * SMART BOARDS
            */
 
           unsubscribeBoards =
@@ -787,75 +563,97 @@ function TeacherDashboardPage() {
                   user.uid
                 )
               ),
+
               (
                 snapshot
               ) => {
                 setBoards(
                   snapshot.docs.map(
                     (
-                      document
-                    ) => {
+                      boardDocument
+                    ): BoardRecord => {
                       const data =
-                        document.data();
+                        boardDocument.data();
 
                       return {
-                        id:
-                          document.id,
-
-                        name:
-                          data.name ??
-                          "",
-
-                        room:
-                          data.room ??
-                          "",
-
                         status:
-                          data.status ??
-                          "offline",
-
-                        enabled:
-                          data.enabled ??
-                          true,
-
-                        linked:
-                          data.linked ??
-                          true,
-
-                        currentSessionId:
-                          data.currentSessionId ??
-                          null,
+                          String(
+                            data.status ??
+                              ""
+                          ),
                       };
                     }
                   )
                 );
-
-                setBoardsLoaded(
-                  true
-                );
               },
+
               (
                 snapshotError
               ) => {
                 console.error(
+                  "Could not load boards:",
                   snapshotError
-                );
-
-                setError(
-                  "Some dashboard information could not be loaded."
-                );
-
-                setBoardsLoaded(
-                  true
                 );
               }
             );
 
           /*
-           * SESSIONS
+           * GUARDIAN REQUESTS
            */
 
-          unsubscribeSessions =
+          unsubscribeGuardianRequests =
+            onSnapshot(
+              query(
+                collection(
+                  db,
+                  "guardianRequests"
+                ),
+
+                where(
+                  "teacherId",
+                  "==",
+                  user.uid
+                )
+              ),
+
+              (
+                snapshot
+              ) => {
+                setGuardianRequests(
+                  snapshot.docs.map(
+                    (
+                      requestDocument
+                    ): GuardianRequest => {
+                      const data =
+                        requestDocument.data();
+
+                      return {
+                        status:
+                          String(
+                            data.status ??
+                              ""
+                          ),
+                      };
+                    }
+                  )
+                );
+              },
+
+              (
+                snapshotError
+              ) => {
+                console.error(
+                  "Could not load guardian requests:",
+                  snapshotError
+                );
+              }
+            );
+
+          /*
+           * LIVE SESSIONS
+           */
+
+          unsubscribeLiveSessions =
             onSnapshot(
               query(
                 collection(
@@ -869,108 +667,36 @@ function TeacherDashboardPage() {
                   user.uid
                 )
               ),
+
               (
                 snapshot
               ) => {
-                setSessions(
+                setLiveSessions(
                   snapshot.docs.map(
                     (
-                      document
-                    ) => {
+                      sessionDocument
+                    ): LiveSession => {
                       const data =
-                        document.data();
+                        sessionDocument.data();
 
                       return {
-                        id:
-                          document.id,
-
-                        learnerId:
-                          data.learnerId ??
-                          "",
-
-                        learnerName:
-                          data.learnerName ??
-                          "",
-
-                        assignmentId:
-                          data.assignmentId ??
-                          null,
-
-                        activityTitle:
-                          data.activityTitle ??
-                          "",
-
-                        topic:
-                          data.topic ??
-                          "",
-
                         status:
-                          data.status ??
-                          "",
-
-                        currentQuestion:
-                          Number(
-                            data.currentQuestion ??
-                              0
+                          String(
+                            data.status ??
+                              ""
                           ),
-
-                        totalQuestions:
-                          Number(
-                            data.totalQuestions ??
-                              0
-                          ),
-
-                        correctAnswers:
-                          Number(
-                            data.correctAnswers ??
-                              0
-                          ),
-
-                        score:
-                          data.score ===
-                            null ||
-                          data.score ===
-                            undefined
-                            ? null
-                            : Number(
-                                data.score
-                              ),
-
-                        accuracyPercent:
-                          data.accuracyPercent ===
-                            null ||
-                          data.accuracyPercent ===
-                            undefined
-                            ? null
-                            : Number(
-                                data.accuracyPercent
-                              ),
-
-                        endedAt:
-                          data.endedAt ??
-                          null,
                       };
                     }
                   )
                 );
-
-                setSessionsLoaded(
-                  true
-                );
               },
+
               (
                 snapshotError
               ) => {
                 console.error(
+                  "Could not load live sessions:",
                   snapshotError
-                );
-
-                setError(
-                  "Some dashboard information could not be loaded."
-                );
-
-                setSessionsLoaded(
-                  true
                 );
               }
             );
@@ -980,11 +706,12 @@ function TeacherDashboardPage() {
     return () => {
       unsubscribeAuth();
 
+      unsubscribeProfile?.();
       unsubscribeLearners?.();
       unsubscribeActivities?.();
-      unsubscribeRequests?.();
       unsubscribeBoards?.();
-      unsubscribeSessions?.();
+      unsubscribeGuardianRequests?.();
+      unsubscribeLiveSessions?.();
     };
   }, [
     navigate,
@@ -992,18 +719,20 @@ function TeacherDashboardPage() {
 
   /*
    * =========================
-   * VALUES
+   * COUNTS
    * =========================
    */
 
-  const activeLearners =
+  const activeLearnerCount =
     useMemo(
       () =>
         learners.filter(
           (
             learner
           ) =>
-            learner.status ===
+            normalizeStatus(
+              learner.status
+            ) ===
             "active"
         ).length,
       [
@@ -1011,31 +740,35 @@ function TeacherDashboardPage() {
       ]
     );
 
-  const activeActivities =
+  const activeActivityCount =
     useMemo(
       () =>
         activities.filter(
           (
             activity
           ) =>
+            normalizeStatus(
+              activity.status
+            ) ===
+              "active" &&
             activity.libraryVisible &&
-            !activity.trashed &&
-            activity.status ===
-              "active"
+            !activity.trashed
         ).length,
       [
         activities,
       ]
     );
 
-  const pendingGuardianRequests =
+  const pendingGuardianCount =
     useMemo(
       () =>
         guardianRequests.filter(
           (
             request
           ) =>
-            request.status ===
+            normalizeStatus(
+              request.status
+            ) ===
             "pending"
         ).length,
       [
@@ -1043,161 +776,46 @@ function TeacherDashboardPage() {
       ]
     );
 
-  const linkedBoards =
+  const activeSessionCount =
     useMemo(
       () =>
-        boards.filter(
-          (
-            board
-          ) =>
-            board.linked
-        ),
-      [
-        boards,
-      ]
-    );
-
-  const availableBoards =
-    useMemo(
-      () =>
-        linkedBoards.filter(
-          (
-            board
-          ) =>
-            board.enabled &&
-            board.status ===
-              "available" &&
-            !board.currentSessionId
-        ).length,
-      [
-        linkedBoards,
-      ]
-    );
-
-  const busyBoards =
-    useMemo(
-      () =>
-        linkedBoards.filter(
-          isBoardBusy
-        ).length,
-      [
-        linkedBoards,
-      ]
-    );
-
-  const inactiveBoards =
-    useMemo(
-      () =>
-        linkedBoards.filter(
-          (
-            board
-          ) =>
-            !board.enabled ||
-            board.status ===
-              "inactive"
-        ).length,
-      [
-        linkedBoards,
-      ]
-    );
-
-  const activeSessions =
-    useMemo(
-      () =>
-        sessions.filter(
+        liveSessions.filter(
           (
             session
           ) =>
-            session.status ===
+            normalizeStatus(
+              session.status
+            ) ===
             "active"
-        ),
+        ).length,
       [
-        sessions,
+        liveSessions,
       ]
     );
 
-  const recentCompletedSessions =
-    useMemo(
-      () =>
-        sessions
-          .filter(
-            (
-              session
-            ) =>
-              session.status ===
-              "completed"
-          )
-          .sort(
-            (
-              first,
-              second
-            ) =>
-              (
-                second.endedAt
-                  ?.seconds ??
-                0
-              ) -
-              (
-                first.endedAt
-                  ?.seconds ??
-                0
-              )
-          )
-          .slice(
-            0,
-            5
-          ),
-      [
-        sessions,
-      ]
-    );
-
-  const loading =
-    !profileLoaded ||
-    !learnersLoaded ||
-    !activitiesLoaded ||
-    !requestsLoaded ||
-    !boardsLoaded ||
-    !sessionsLoaded;
+  const displayName =
+    teacherName(
+      profile
+    ) ||
+    "Teacher";
 
   const initial =
-    teacher.name
-      .trim()
-      .charAt(0)
-      .toUpperCase() ||
-    "T";
-
-  const openSessionResult = (
-    session:
-      LiveSession
-  ) => {
-    if (
-      !session.learnerId
-    ) {
-      return;
-    }
-
-    if (
-      session.assignmentId
-    ) {
-      navigate(
-        `/teacher/learners/${session.learnerId}/results?assignmentId=${encodeURIComponent(
-          session.assignmentId
-        )}`
-      );
-
-      return;
-    }
-
-    navigate(
-      `/teacher/learners/${session.learnerId}/results`
-    );
-  };
+    (
+      profile.firstName.charAt(
+        0
+      ) ||
+      profile.lastName.charAt(
+        0
+      ) ||
+      "T"
+    ).toUpperCase();
 
   return (
     <TeacherLayout>
 
-      {/* HEADER */}
+      {/* =========================
+          HEADER
+          ========================= */}
 
       <header className="teacher-dashboard-header">
 
@@ -1209,13 +827,11 @@ function TeacherDashboardPage() {
 
           <h2>
             Welcome back,{" "}
-            {teacher.name}.
+            {displayName}.
           </h2>
 
           <p>
-            Monitor your Mathalino
-            classroom and quickly access
-            the tools you use most.
+            Manage your learners and classroom tools from one place.
           </p>
 
         </div>
@@ -1230,18 +846,18 @@ function TeacherDashboardPage() {
           }
         >
 
-          <div className="teacher-dashboard-avatar">
+          <div className="teacher-dashboard-profile-avatar">
             {initial}
           </div>
 
-          <div className="teacher-dashboard-profile-info">
+          <div>
 
             <strong>
-              {teacher.name}
+              {displayName}
             </strong>
 
             <span>
-              {teacher.school ||
+              {profile.school ||
                 "Mathalino Teacher"}
             </span>
 
@@ -1252,432 +868,139 @@ function TeacherDashboardPage() {
       </header>
 
       {error && (
-        <div className="teacher-dashboard-error">
+        <div
+          className="teacher-dashboard-error"
+          role="alert"
+        >
           {error}
         </div>
       )}
 
-      {/* SUMMARY */}
+      {/* =========================
+          OVERVIEW
+          ========================= */}
 
-      <section className="teacher-dashboard-summary">
+      <section className="teacher-dashboard-overview">
 
-        <button
-          type="button"
-          className="teacher-dashboard-summary-card"
-          onClick={() =>
-            navigate(
-              "/teacher/learners"
-            )
-          }
-        >
+        <div className="teacher-dashboard-stat-card">
+
           <span>
-            MY LEARNERS
+            ACTIVE LEARNERS
           </span>
 
           <strong>
             {loading
               ? "—"
-              : learners.length}
+              : activeLearnerCount}
           </strong>
 
           <p>
-            {loading
-              ? "Loading..."
-              : `${activeLearners} active`}
+            Currently active
           </p>
-        </button>
 
-        <button
-          type="button"
-          className="teacher-dashboard-summary-card"
-          onClick={() =>
-            navigate(
-              "/teacher/activities"
-            )
-          }
-        >
+        </div>
+
+        <div className="teacher-dashboard-stat-card">
+
           <span>
             ACTIVE ACTIVITIES
           </span>
 
           <strong>
-            {loading
-              ? "—"
-              : activeActivities}
+            {
+              activeActivityCount
+            }
           </strong>
 
           <p>
             Available in library
           </p>
-        </button>
 
-        <button
-          type="button"
-          className="teacher-dashboard-summary-card"
-          onClick={() =>
-            navigate(
-              "/teacher/boards"
-            )
-          }
-        >
+        </div>
+
+        <div className="teacher-dashboard-stat-card">
+
           <span>
             SMART BOARDS
           </span>
 
           <strong>
-            {loading
-              ? "—"
-              : linkedBoards.length}
+            {
+              boards.length
+            }
           </strong>
 
           <p>
-            Linked boards
+            Linked to your account
           </p>
-        </button>
 
-        <button
-          type="button"
-          className={`teacher-dashboard-summary-card ${
-            pendingGuardianRequests >
-            0
-              ? "attention"
-              : ""
-          }`}
-          onClick={() =>
-            navigate(
-              "/teacher/guardian-requests"
-            )
-          }
-        >
+        </div>
+
+        <div className="teacher-dashboard-stat-card">
+
           <span>
             GUARDIAN REQUESTS
           </span>
 
           <strong>
-            {loading
-              ? "—"
-              : pendingGuardianRequests}
+            {
+              pendingGuardianCount
+            }
           </strong>
 
           <p>
             Pending review
           </p>
-        </button>
-
-      </section>
-
-      {/* CLASSROOM STATUS */}
-
-      <section className="teacher-dashboard-content-card">
-
-        <div className="teacher-dashboard-section-heading-row">
-
-          <div>
-
-            <span className="teacher-dashboard-eyebrow">
-              CLASSROOM STATUS
-            </span>
-
-            <h3>
-              Smart Board & Sessions
-            </h3>
-
-            <p>
-              Current board availability
-              and active learning sessions.
-            </p>
-
-          </div>
-
-          <button
-            type="button"
-            className="teacher-dashboard-link-button"
-            onClick={() =>
-              navigate(
-                "/teacher/live-sessions"
-              )
-            }
-          >
-            View Live Sessions
-          </button>
 
         </div>
 
-        <div className="teacher-dashboard-status-grid">
-
-          <div className="teacher-dashboard-status-card">
-            <span>
-              AVAILABLE BOARDS
-            </span>
-
-            <strong>
-              {loading
-                ? "—"
-                : availableBoards}
-            </strong>
-
-            <p>
-              Ready for a learner session
-            </p>
-          </div>
-
-          <div className="teacher-dashboard-status-card">
-            <span>
-              IN SESSION
-            </span>
-
-            <strong>
-              {loading
-                ? "—"
-                : busyBoards}
-            </strong>
-
-            <p>
-              Boards currently busy
-            </p>
-          </div>
-
-          <div className="teacher-dashboard-status-card">
-            <span>
-              DEACTIVATED
-            </span>
-
-            <strong>
-              {loading
-                ? "—"
-                : inactiveBoards}
-            </strong>
-
-            <p>
-              Linked but unavailable
-            </p>
-          </div>
-
-          <div
-            className={`teacher-dashboard-status-card ${
-              activeSessions.length >
-              0
-                ? "live"
-                : ""
-            }`}
-          >
-            <span>
-              LIVE SESSIONS
-            </span>
-
-            <strong>
-              {loading
-                ? "—"
-                : activeSessions.length}
-            </strong>
-
-            <p>
-              Active learning sessions
-            </p>
-          </div>
-
-        </div>
-
-        {activeSessions.length >
-          0 && (
-          <div className="teacher-dashboard-live-list">
-
-            {activeSessions.map(
-              (
-                session
-              ) => {
-                const completed =
-                  Math.max(
-                    0,
-                    Math.min(
-                      session.totalQuestions,
-                      session.currentQuestion -
-                        1
-                    )
-                  );
-
-                const percentage =
-                  session.totalQuestions >
-                  0
-                    ? Math.round(
-                        (
-                          completed /
-                          session.totalQuestions
-                        ) *
-                          100
-                      )
-                    : 0;
-
-                return (
-                  <button
-                    key={
-                      session.id
-                    }
-                    type="button"
-                    className="teacher-dashboard-live-session"
-                    onClick={() =>
-                      navigate(
-                        "/teacher/live-sessions"
-                      )
-                    }
-                  >
-
-                    <div className="teacher-dashboard-live-main">
-
-                      <span>
-                        LIVE
-                      </span>
-
-                      <strong>
-                        {session.learnerName ||
-                          "Learner"}
-                      </strong>
-
-                      <p>
-                        {session.activityTitle ||
-                          "Learning Activity"}
-
-                        {session.topic
-                          ? ` · ${session.topic}`
-                          : ""}
-                      </p>
-
-                    </div>
-
-                    <div className="teacher-dashboard-live-progress">
-
-                      <div>
-
-                        <span>
-                          {completed} /{" "}
-                          {
-                            session.totalQuestions
-                          }{" "}
-                          questions
-                        </span>
-
-                        <strong>
-                          {
-                            percentage
-                          }
-                          %
-                        </strong>
-
-                      </div>
-
-                      <div className="teacher-dashboard-progress-track">
-
-                        <div
-                          style={{
-                            width:
-                              `${percentage}%`,
-                          }}
-                        />
-
-                      </div>
-
-                    </div>
-
-                  </button>
-                );
-              }
-            )}
-
-          </div>
-        )}
-
-        {!loading &&
-          activeSessions.length ===
-            0 && (
-            <div className="teacher-dashboard-no-live">
-
-              No learning session is active
-              right now. A session starts
-              automatically when a learner
-              uses their linked RFID card
-              on an available Smart
-              Analyzer Board.
-
-            </div>
-          )}
-
       </section>
 
-      {/* QUICK ACCESS */}
+      {/* =========================
+          MY LEARNERS
+          ========================= */}
 
-      <section className="teacher-dashboard-content-card">
+      <section className="teacher-dashboard-section">
 
         <div className="teacher-dashboard-section-heading">
 
-          <span className="teacher-dashboard-eyebrow">
-            QUICK ACCESS
-          </span>
+          <div>
 
-          <h3>
-            Classroom Management
-          </h3>
+            <span>
+              LEARNER MANAGEMENT
+            </span>
+
+            <h3>
+              My Learners
+            </h3>
+
+            <p>
+              Manage learner profiles, grades, sections, RFID cards, and progress.
+            </p>
+
+          </div>
+
+          <div className="teacher-dashboard-learner-count">
+
+            <strong>
+              {
+                activeLearnerCount
+              }
+            </strong>
+
+            <span>
+              active
+            </span>
+
+          </div>
 
         </div>
 
-        <div className="teacher-dashboard-actions">
+        <div className="teacher-dashboard-learner-actions">
 
           <button
             type="button"
-            className="teacher-dashboard-action-card"
-            onClick={() =>
-              navigate(
-                "/teacher/learners/create"
-              )
-            }
-          >
-
-            <div className="teacher-dashboard-action-icon">
-              <CreateLearnerIcon />
-            </div>
-
-            <div>
-              <h4>
-                Create Learner
-              </h4>
-
-              <p>
-                Add a new learner to your
-                Mathalino classroom.
-              </p>
-            </div>
-
-          </button>
-
-          <button
-            type="button"
-            className="teacher-dashboard-action-card"
-            onClick={() =>
-              navigate(
-                "/teacher/activities/create"
-              )
-            }
-          >
-
-            <div className="teacher-dashboard-action-icon">
-              <CreateActivityIcon />
-            </div>
-
-            <div>
-              <h4>
-                Create Activity
-              </h4>
-
-              <p>
-                Build a new mathematics
-                activity.
-              </p>
-            </div>
-
-          </button>
-
-          <button
-            type="button"
-            className="teacher-dashboard-action-card"
+            className="teacher-dashboard-main-action"
             onClick={() =>
               navigate(
                 "/teacher/learners"
@@ -1686,99 +1009,51 @@ function TeacherDashboardPage() {
           >
 
             <div className="teacher-dashboard-action-icon">
-              <LearnersIcon />
+              <UsersIcon />
             </div>
 
             <div>
-              <h4>
+
+              <strong>
                 My Learners
-              </h4>
+              </strong>
 
-              <p>
-                Manage profiles, RFID,
-                assignments and progress.
-              </p>
+              <span>
+                Open your complete class list.
+              </span>
+
+            </div>
+
+            <div className="teacher-dashboard-action-arrow">
+              <ArrowIcon />
             </div>
 
           </button>
 
           <button
             type="button"
-            className="teacher-dashboard-action-card"
+            className="teacher-dashboard-add-action"
             onClick={() =>
               navigate(
-                "/teacher/boards"
+                "/teacher/learners/create"
               )
             }
           >
 
             <div className="teacher-dashboard-action-icon">
-              <SmartBoardIcon />
+              <UserPlusIcon />
             </div>
 
             <div>
-              <h4>
-                Smart Boards
-              </h4>
 
-              <p>
-                Link boards and review
-                board availability.
-              </p>
-            </div>
+              <strong>
+                Add Learner
+              </strong>
 
-          </button>
+              <span>
+                Create a new learner profile.
+              </span>
 
-          <button
-            type="button"
-            className="teacher-dashboard-action-card"
-            onClick={() =>
-              navigate(
-                "/teacher/guardian-requests"
-              )
-            }
-          >
-
-            <div className="teacher-dashboard-action-icon">
-              <GuardianIcon />
-            </div>
-
-            <div>
-              <h4>
-                Guardian Requests
-              </h4>
-
-              <p>
-                Review learner access
-                requests from guardians.
-              </p>
-            </div>
-
-          </button>
-
-          <button
-            type="button"
-            className="teacher-dashboard-action-card"
-            onClick={() =>
-              navigate(
-                "/teacher/live-sessions"
-              )
-            }
-          >
-
-            <div className="teacher-dashboard-action-icon">
-              <LiveSessionIcon />
-            </div>
-
-            <div>
-              <h4>
-                Live Sessions
-              </h4>
-
-              <p>
-                Monitor current Smart
-                Analyzer Board sessions.
-              </p>
             </div>
 
           </button>
@@ -1787,147 +1062,211 @@ function TeacherDashboardPage() {
 
       </section>
 
-      {/* RECENT RESULTS */}
+      {/* =========================
+          TEACHING TOOLS
+          ========================= */}
 
-      <section className="teacher-dashboard-content-card">
+      <section className="teacher-dashboard-section">
 
-        <div className="teacher-dashboard-section-heading-row">
+        <div className="teacher-dashboard-section-heading">
 
           <div>
 
-            <span className="teacher-dashboard-eyebrow">
-              RECENT RESULTS
+            <span>
+              QUICK ACCESS
             </span>
 
             <h3>
-              Completed Sessions
+              Teaching Tools
             </h3>
 
             <p>
-              The most recently completed
-              learner sessions.
+              Access the tools used during classroom activities.
             </p>
 
           </div>
 
         </div>
 
-        {loading && (
-          <div className="teacher-dashboard-empty">
-            Loading recent sessions...
-          </div>
-        )}
+        <div className="teacher-dashboard-tools-grid">
 
-        {!loading &&
-          recentCompletedSessions.length ===
-            0 && (
-            <div className="teacher-dashboard-empty">
+          {/* ASSIGN ACTIVITY */}
 
-              No completed learning
-              sessions yet.
+          <button
+            type="button"
+            className="teacher-dashboard-tool-card"
+            onClick={() =>
+              navigate(
+                "/teacher/assign-activity"
+              )
+            }
+          >
+
+            <div className="teacher-dashboard-tool-icon">
+              <AssignmentIcon />
+            </div>
+
+            <div>
+
+              <strong>
+                Assign Activity
+              </strong>
+
+              <span>
+                Assign to one learner or a whole section.
+              </span>
 
             </div>
-          )}
 
-        {!loading &&
-          recentCompletedSessions.length >
-            0 && (
-            <div className="teacher-dashboard-results">
+            <ArrowIcon />
 
-              {recentCompletedSessions.map(
-                (
-                  session
-                ) => {
-                  const score =
-                    session.score ??
-                    session.correctAnswers;
+          </button>
 
-                  const accuracy =
-                    session.accuracyPercent ??
-                    (
-                      session.totalQuestions >
-                      0
-                        ? Math.round(
-                            (
-                              score /
-                              session.totalQuestions
-                            ) *
-                              100
-                          )
-                        : null
-                    );
+          {/* LINK BOARD */}
 
-                  return (
-                    <button
-                      key={
-                        session.id
-                      }
-                      type="button"
-                      className="teacher-dashboard-result-row"
-                      disabled={
-                        !session.learnerId
-                      }
-                      onClick={() =>
-                        openSessionResult(
-                          session
-                        )
-                      }
-                    >
+          <button
+            type="button"
+            className="teacher-dashboard-tool-card"
+            onClick={() =>
+              navigate(
+                "/teacher/boards"
+              )
+            }
+          >
 
-                      <div className="teacher-dashboard-result-main">
+            <div className="teacher-dashboard-tool-icon">
+              <BoardIcon />
+            </div>
 
-                        <strong>
-                          {session.activityTitle ||
-                            "Completed Activity"}
-                        </strong>
+            <div>
 
-                        <span>
-                          {session.learnerName ||
-                            "Learner"}
+              <strong>
+                Link Smart Board
+              </strong>
 
-                          {session.topic
-                            ? ` · ${session.topic}`
-                            : ""}
-                        </span>
-
-                      </div>
-
-                      <div className="teacher-dashboard-result-score">
-
-                        <strong>
-                          {score}
-                          {" / "}
-                          {
-                            session.totalQuestions
-                          }
-                        </strong>
-
-                        <span>
-                          {accuracy ===
-                          null
-                            ? "Score recorded"
-                            : `${accuracy}% accuracy`}
-                        </span>
-
-                      </div>
-
-                      <div className="teacher-dashboard-result-date">
-                        {formatDateTime(
-                          session.endedAt
-                        )}
-                      </div>
-
-                      <div className="teacher-dashboard-result-arrow">
-                        ›
-                      </div>
-
-                    </button>
-                  );
-                }
-              )}
+              <span>
+                Link and manage Smart Analyzer Boards.
+              </span>
 
             </div>
-          )}
+
+            <ArrowIcon />
+
+          </button>
+
+          {/* LIVE SESSION */}
+
+          <button
+            type="button"
+            className="teacher-dashboard-tool-card"
+            onClick={() =>
+              navigate(
+                "/teacher/live-sessions"
+              )
+            }
+          >
+
+            <div className="teacher-dashboard-tool-icon">
+              <PulseIcon />
+            </div>
+
+            <div>
+
+              <strong>
+                Monitor Live Session
+              </strong>
+
+              <span>
+                {activeSessionCount >
+                0
+                  ? `${activeSessionCount} active session${
+                      activeSessionCount ===
+                      1
+                        ? ""
+                        : "s"
+                    } now.`
+                  : "View current Smart Board learning sessions."}
+              </span>
+
+            </div>
+
+            <ArrowIcon />
+
+          </button>
+
+          {/* SECTIONS */}
+
+          <button
+            type="button"
+            className="teacher-dashboard-tool-card"
+            onClick={() =>
+              navigate(
+                "/teacher/sections"
+              )
+            }
+          >
+
+            <div className="teacher-dashboard-tool-icon">
+              <SectionsIcon />
+            </div>
+
+            <div>
+
+              <strong>
+                Manage Sections
+              </strong>
+
+              <span>
+                Create and organize Grade 1 and Grade 2 sections.
+              </span>
+
+            </div>
+
+            <ArrowIcon />
+
+          </button>
+
+          {/* GUARDIAN REQUESTS */}
+
+          <button
+            type="button"
+            className="teacher-dashboard-tool-card"
+            onClick={() =>
+              navigate(
+                "/teacher/guardian-requests"
+              )
+            }
+          >
+
+            <div className="teacher-dashboard-tool-icon">
+              <GuardianIcon />
+            </div>
+
+            <div>
+
+              <strong>
+                Guardian Requests
+              </strong>
+
+              <span>
+                {pendingGuardianCount >
+                0
+                  ? `${pendingGuardianCount} request${
+                      pendingGuardianCount ===
+                      1
+                        ? ""
+                        : "s"
+                    } waiting for review.`
+                  : "Review learner access requests."}
+              </span>
+
+            </div>
+
+            <ArrowIcon />
+
+          </button>
+
+        </div>
 
       </section>
 

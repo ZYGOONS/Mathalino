@@ -1,0 +1,762 @@
+.teacher-import-heading {
+  margin-bottom: 24px;
+}
+
+.teacher-import-back {
+  display: block;
+
+  margin-bottom: 18px;
+
+  padding: 0;
+
+  border: none;
+
+  background: transparent;
+
+  color: #007d72;
+
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-import-eyebrow,
+.teacher-import-section-label {
+  display: block;
+
+  margin-bottom: 6px;
+
+  color: #007d72;
+
+  font-size: 9px;
+  font-weight: 800;
+
+  letter-spacing: 1.3px;
+}
+
+.teacher-import-heading h2 {
+  margin: 0;
+
+  color: #102d3c;
+
+  font-size: 30px;
+}
+
+.teacher-import-heading p {
+  margin: 8px 0 0;
+
+  color: #71838b;
+
+  font-size: 14px;
+}
+
+/* =========================
+   UPLOAD
+   ========================= */
+
+.teacher-import-upload-card {
+  display: grid;
+
+  grid-template-columns:
+    auto
+    minmax(
+      0,
+      1fr
+    )
+    auto;
+
+  align-items: center;
+
+  gap: 18px;
+
+  padding: 24px;
+
+  border: 1px solid #d7e2df;
+  border-radius: 18px;
+
+  background: #ffffff;
+}
+
+.teacher-import-upload-card h3 {
+  margin: 0;
+
+  color: #153844;
+
+  font-size: 18px;
+}
+
+.teacher-import-upload-card p {
+  margin: 6px 0 0;
+
+  color: #71838b;
+
+  font-size: 11px;
+
+  line-height: 1.5;
+}
+
+.teacher-import-upload-icon {
+  width: 48px;
+  height: 48px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border-radius: 14px;
+
+  background: #e4f4f0;
+}
+
+.teacher-import-upload-icon svg {
+  width: 22px;
+  height: 22px;
+
+  fill: none;
+
+  stroke: #007d72;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.teacher-import-file-input {
+  display: none;
+}
+
+.teacher-import-select-file {
+  min-height: 40px;
+
+  padding:
+    0
+    18px;
+
+  border: 1px solid #007d72;
+  border-radius: 20px;
+
+  background: #ffffff;
+
+  color: #007d72;
+
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-import-select-file:hover:not(:disabled) {
+  background: #eff8f5;
+}
+
+.teacher-import-select-file:disabled {
+  opacity: 0.55;
+
+  cursor: not-allowed;
+}
+
+.teacher-import-file-name {
+  grid-column:
+    2 / -1;
+
+  padding: 12px 14px;
+
+  border-radius: 11px;
+
+  background: #f4f8f7;
+}
+
+.teacher-import-file-name span {
+  display: block;
+
+  margin-bottom: 4px;
+
+  color: #71858a;
+
+  font-size: 7px;
+  font-weight: 800;
+
+  letter-spacing: 0.8px;
+}
+
+.teacher-import-file-name strong {
+  color: #153844;
+
+  font-size: 10px;
+}
+
+/* =========================
+   REQUIREMENTS
+   ========================= */
+
+.teacher-import-requirements {
+  margin-top: 14px;
+
+  padding: 17px 19px;
+
+  border: 1px solid #cde2dc;
+  border-radius: 13px;
+
+  background: #eff8f5;
+}
+
+.teacher-import-requirements > span {
+  display: block;
+
+  margin-bottom: 10px;
+
+  color: #007d72;
+
+  font-size: 8px;
+  font-weight: 800;
+
+  letter-spacing: 1px;
+}
+
+.teacher-import-requirements > div {
+  display: flex;
+  flex-wrap: wrap;
+
+  gap: 7px;
+}
+
+.teacher-import-requirements strong {
+  padding:
+    6px
+    10px;
+
+  border-radius: 13px;
+
+  background: #ffffff;
+
+  color: #153844;
+
+  font-size: 9px;
+}
+
+.teacher-import-requirements p {
+  margin: 11px 0 0;
+
+  color: #536d73;
+
+  font-size: 10px;
+}
+
+/* =========================
+   SUMMARY
+   ========================= */
+
+.teacher-import-summary {
+  display: grid;
+
+  grid-template-columns:
+    repeat(
+      5,
+      minmax(
+        0,
+        1fr
+      )
+    );
+
+  gap: 11px;
+
+  margin-top: 17px;
+}
+
+.teacher-import-summary > div {
+  padding: 15px;
+
+  border: 1px solid #d7e2df;
+  border-radius: 14px;
+
+  background: #ffffff;
+}
+
+.teacher-import-summary span {
+  display: block;
+
+  margin-bottom: 5px;
+
+  color: #71858a;
+
+  font-size: 7px;
+  font-weight: 800;
+
+  letter-spacing: 0.8px;
+}
+
+.teacher-import-summary strong {
+  color: #153844;
+
+  font-size: 21px;
+}
+
+/* =========================
+   PREVIEW
+   ========================= */
+
+.teacher-import-preview-card {
+  overflow: hidden;
+
+  margin-top: 17px;
+
+  border: 1px solid #d7e2df;
+  border-radius: 18px;
+
+  background: #ffffff;
+}
+
+.teacher-import-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 20px;
+
+  padding:
+    20px
+    22px;
+
+  border-bottom: 1px solid #e1e9e7;
+}
+
+.teacher-import-preview-heading h3 {
+  margin: 0;
+
+  color: #153844;
+
+  font-size: 18px;
+}
+
+.teacher-import-preview-heading p {
+  margin: 5px 0 0;
+
+  color: #71838b;
+
+  font-size: 10px;
+}
+
+.teacher-import-selection-actions {
+  display: flex;
+
+  gap: 7px;
+}
+
+.teacher-import-selection-actions button {
+  min-height: 32px;
+
+  padding:
+    0
+    12px;
+
+  border: 1px solid #b8d5cf;
+  border-radius: 16px;
+
+  background: #ffffff;
+
+  color: #007d72;
+
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+/* =========================
+   TABLE
+   ========================= */
+
+.teacher-import-table-wrapper {
+  max-height: 520px;
+
+  overflow: auto;
+}
+
+.teacher-import-table {
+  width: 100%;
+
+  border-collapse: collapse;
+
+  font-size: 11px;
+}
+
+.teacher-import-table th {
+  position: sticky;
+
+  top: 0;
+
+  z-index: 2;
+
+  padding:
+    12px
+    14px;
+
+  border-bottom: 1px solid #dce7e4;
+
+  background: #f8fbfa;
+
+  color: #70848a;
+
+  font-size: 8px;
+  font-weight: 800;
+
+  letter-spacing: 0.9px;
+
+  text-align: left;
+
+  text-transform: uppercase;
+}
+
+.teacher-import-table td {
+  padding:
+    13px
+    14px;
+
+  border-bottom: 1px solid #e6edeb;
+
+  color: #536a72;
+
+  vertical-align: middle;
+}
+
+.teacher-import-table tr:last-child td {
+  border-bottom: none;
+}
+
+.teacher-import-table tbody tr.invalid {
+  background: #fffafa;
+}
+
+.teacher-import-table tbody tr.duplicate {
+  background: #fffdf7;
+}
+
+.teacher-import-table td > strong {
+  color: #153844;
+
+  font-size: 11px;
+}
+
+.teacher-import-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+
+  accent-color: #007d72;
+
+  cursor: pointer;
+}
+
+.teacher-import-table input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+
+.teacher-import-row-message {
+  max-width: 260px;
+}
+
+.teacher-import-row-message strong {
+  display: block;
+
+  margin-bottom: 3px;
+
+  font-size: 9px;
+}
+
+.teacher-import-row-message span {
+  display: block;
+
+  font-size: 9px;
+
+  line-height: 1.4;
+}
+
+.teacher-import-row-message.invalid strong,
+.teacher-import-row-message.invalid span {
+  color: #922f29;
+}
+
+.teacher-import-row-message.duplicate strong,
+.teacher-import-row-message.duplicate span {
+  color: #795c18;
+}
+
+.teacher-import-valid {
+  display: inline-flex;
+
+  padding:
+    5px
+    9px;
+
+  border-radius: 12px;
+
+  background: #e4f5ec;
+
+  color: #0f6f49;
+
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* =========================
+   RESULT
+   ========================= */
+
+.teacher-import-result {
+  display: flex;
+  align-items: center;
+
+  gap: 22px;
+
+  margin-bottom: 17px;
+
+  padding: 20px;
+
+  border: 1px solid #b7ddcf;
+  border-radius: 16px;
+
+  background: #eff8f5;
+}
+
+.teacher-import-result > div:first-child {
+  flex:
+    1;
+}
+
+.teacher-import-result > div:first-child > span {
+  display: block;
+
+  margin-bottom: 5px;
+
+  color: #007d72;
+
+  font-size: 8px;
+  font-weight: 800;
+
+  letter-spacing: 1px;
+}
+
+.teacher-import-result h3 {
+  margin: 0;
+
+  color: #153844;
+
+  font-size: 16px;
+}
+
+.teacher-import-result-counts {
+  display: flex;
+
+  gap: 10px;
+}
+
+.teacher-import-result-counts > div {
+  min-width: 70px;
+
+  padding: 9px;
+
+  border-radius: 10px;
+
+  background: #ffffff;
+
+  text-align: center;
+}
+
+.teacher-import-result-counts strong {
+  display: block;
+
+  color: #153844;
+
+  font-size: 16px;
+}
+
+.teacher-import-result-counts span {
+  display: block;
+
+  margin-top: 3px;
+
+  color: #71838b;
+
+  font-size: 8px;
+}
+
+.teacher-import-result p {
+  color: #922f29;
+
+  font-size: 9px;
+}
+
+.teacher-import-result > button {
+  min-height: 36px;
+
+  padding:
+    0
+    15px;
+
+  border: 1px solid #007d72;
+  border-radius: 18px;
+
+  background: #007d72;
+
+  color: #ffffff;
+
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+/* =========================
+   ACTIONS
+   ========================= */
+
+.teacher-import-actions {
+  display: flex;
+  justify-content: flex-end;
+
+  gap: 9px;
+
+  margin-top: 17px;
+}
+
+.teacher-import-cancel,
+.teacher-import-confirm {
+  min-height: 40px;
+
+  padding:
+    0
+    18px;
+
+  border-radius: 20px;
+
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-import-cancel {
+  border: 1px solid #cbd9d6;
+
+  background: #ffffff;
+
+  color: #53666b;
+}
+
+.teacher-import-confirm {
+  border: 1px solid #007d72;
+
+  background: #007d72;
+
+  color: #ffffff;
+}
+
+.teacher-import-confirm:hover:not(:disabled) {
+  background: #006d64;
+}
+
+.teacher-import-cancel:disabled,
+.teacher-import-confirm:disabled {
+  opacity: 0.5;
+
+  cursor: not-allowed;
+}
+
+/* =========================
+   ERROR
+   ========================= */
+
+.teacher-import-error {
+  margin-bottom: 17px;
+
+  padding:
+    11px
+    14px;
+
+  border: 1px solid #efc4c0;
+  border-radius: 10px;
+
+  background: #fff4f3;
+
+  color: #922f29;
+
+  font-size: 11px;
+}
+
+/* =========================
+   RESPONSIVE
+   ========================= */
+
+@media (max-width: 900px) {
+  .teacher-import-summary {
+    grid-template-columns:
+      repeat(
+        2,
+        minmax(
+          0,
+          1fr
+        )
+      );
+  }
+
+  .teacher-import-table {
+    min-width: 850px;
+  }
+}
+
+@media (max-width: 700px) {
+  .teacher-import-upload-card {
+    grid-template-columns:
+      auto
+      minmax(
+        0,
+        1fr
+      );
+  }
+
+  .teacher-import-select-file {
+    grid-column:
+      1 / -1;
+
+    width: 100%;
+  }
+
+  .teacher-import-file-name {
+    grid-column:
+      1 / -1;
+  }
+
+  .teacher-import-preview-heading,
+  .teacher-import-result {
+    align-items: flex-start;
+
+    flex-direction: column;
+  }
+
+  .teacher-import-selection-actions {
+    width: 100%;
+  }
+
+  .teacher-import-selection-actions button {
+    flex: 1;
+  }
+}
+
+@media (max-width: 500px) {
+  .teacher-import-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .teacher-import-actions {
+    flex-direction: column;
+  }
+
+  .teacher-import-cancel,
+  .teacher-import-confirm {
+    width: 100%;
+  }
+}

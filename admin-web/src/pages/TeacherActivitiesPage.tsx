@@ -28,10 +28,17 @@ import {
 import TeacherLayout from "../components/TeacherLayout";
 
 import {
+  cleanupExpiredTrashedActivities,
+  permanentlyDeleteActivity,
   setActivityTrashed,
 } from "../services/activityTrash";
 
 import "./TeacherActivitiesPage.css";
+
+type TopicKey =
+  | "addition"
+  | "subtraction"
+  | "numberSense";
 
 interface Activity {
   id: string;
@@ -62,13 +69,110 @@ interface Activity {
   createdAt:
     | Timestamp
     | null;
+
+  trashedAt:
+    | Timestamp
+    | null;
+}
+
+interface TopicDefinition {
+  key: TopicKey;
+
+  title: string;
+
+  symbol: string;
+
+  description: string;
+}
+
+const TOPICS:
+  TopicDefinition[] = [
+    {
+      key:
+        "addition",
+
+      title:
+        "Addition",
+
+      symbol:
+        "+",
+
+      description:
+        "Addition activities and number combinations.",
+    },
+
+    {
+      key:
+        "subtraction",
+
+      title:
+        "Subtraction",
+
+      symbol:
+        "−",
+
+      description:
+        "Subtraction activities and number differences.",
+    },
+
+    {
+      key:
+        "numberSense",
+
+      title:
+        "Number Sense",
+
+      symbol:
+        "123",
+
+      description:
+        "Number recognition, comparison, before and after.",
+    },
+  ];
+
+function normalizeTopic(
+  topic: string
+): TopicKey | null {
+  const normalized =
+    topic
+      .trim()
+      .toLowerCase()
+      .replace(
+        /[^a-z]/g,
+        ""
+      );
+
+  if (
+    normalized ===
+    "addition"
+  ) {
+    return "addition";
+  }
+
+  if (
+    normalized ===
+    "subtraction"
+  ) {
+    return "subtraction";
+  }
+
+  if (
+    normalized ===
+    "numbersense"
+  ) {
+    return "numberSense";
+  }
+
+  return null;
 }
 
 function difficultyLabel(
   difficulty: string
 ): string {
   switch (
-    difficulty.toLowerCase()
+    difficulty
+      .trim()
+      .toLowerCase()
   ) {
     case "easy":
       return "Easy";
@@ -80,14 +184,49 @@ function difficultyLabel(
       return "Difficult";
 
     default:
-      return difficulty ||
-        "—";
+      return (
+        difficulty ||
+        "—"
+      );
   }
+}
+
+function gradeLabel(
+  grade: string
+): string {
+  const normalized =
+    grade
+      .trim()
+      .toLowerCase();
+
+  if (
+    normalized ===
+      "1" ||
+    normalized ===
+      "grade 1"
+  ) {
+    return "Grade 1";
+  }
+
+  if (
+    normalized ===
+      "2" ||
+    normalized ===
+      "grade 2"
+  ) {
+    return "Grade 2";
+  }
+
+  return (
+    grade ||
+    "—"
+  );
 }
 
 function formatDate(
   timestamp:
-    Timestamp | null
+    | Timestamp
+    | null
 ): string {
   if (!timestamp) {
     return "Date unavailable";
@@ -118,9 +257,9 @@ function TeacherActivitiesPage() {
     activities,
     setActivities,
   ] =
-    useState<Activity[]>(
-      []
-    );
+    useState<
+      Activity[]
+    >([]);
 
   const [
     search,
@@ -129,10 +268,14 @@ function TeacherActivitiesPage() {
     useState("");
 
   const [
-    topicFilter,
-    setTopicFilter,
+    selectedTopic,
+    setSelectedTopic,
   ] =
-    useState("all");
+    useState<
+      TopicKey | null
+    >(
+      null
+    );
 
   const [
     showingTrash,
@@ -164,7 +307,7 @@ function TeacherActivitiesPage() {
 
   /*
    * =========================
-   * LOAD ACTIVITIES
+   * LOAD + APP CLEANUP
    * =========================
    */
 
@@ -185,6 +328,30 @@ function TeacherActivitiesPage() {
             return;
           }
 
+          setLoading(
+            true
+          );
+
+          /*
+           * App-triggered cleanup.
+           *
+           * No scheduled job,
+           * Cloud Function, or Blaze
+           * service is used.
+           */
+          void cleanupExpiredTrashedActivities(
+            user.uid
+          ).catch(
+            (
+              cleanupError
+            ) => {
+              console.error(
+                "Trash cleanup could not run:",
+                cleanupError
+              );
+            }
+          );
+
           const activitiesQuery =
             query(
               collection(
@@ -202,6 +369,7 @@ function TeacherActivitiesPage() {
           unsubscribeActivities =
             onSnapshot(
               activitiesQuery,
+
               (
                 snapshot
               ) => {
@@ -219,28 +387,40 @@ function TeacherActivitiesPage() {
                             activityDocument.id,
 
                           teacherId:
-                            data.teacherId ??
-                            "",
+                            String(
+                              data.teacherId ??
+                                ""
+                            ),
 
                           title:
-                            data.title ??
-                            "",
+                            String(
+                              data.title ??
+                                ""
+                            ),
 
                           description:
-                            data.description ??
-                            "",
+                            String(
+                              data.description ??
+                                ""
+                            ),
 
                           topic:
-                            data.topic ??
-                            "",
+                            String(
+                              data.topic ??
+                                ""
+                            ),
 
                           grade:
-                            data.grade ??
-                            "",
+                            String(
+                              data.grade ??
+                                ""
+                            ),
 
                           difficulty:
-                            data.difficulty ??
-                            "",
+                            String(
+                              data.difficulty ??
+                                ""
+                            ),
 
                           minNumber:
                             Number(
@@ -261,8 +441,10 @@ function TeacherActivitiesPage() {
                             ),
 
                           status:
-                            data.status ??
-                            "active",
+                            String(
+                              data.status ??
+                                "active"
+                            ),
 
                           libraryVisible:
                             data.libraryVisible !==
@@ -274,6 +456,10 @@ function TeacherActivitiesPage() {
 
                           createdAt:
                             data.createdAt ??
+                            null,
+
+                          trashedAt:
+                            data.trashedAt ??
                             null,
                         };
                       }
@@ -290,7 +476,12 @@ function TeacherActivitiesPage() {
                         second
                       ) =>
                         first.title.localeCompare(
-                          second.title
+                          second.title,
+                          undefined,
+                          {
+                            sensitivity:
+                              "base",
+                          }
                         )
                     );
 
@@ -306,6 +497,7 @@ function TeacherActivitiesPage() {
                   ""
                 );
               },
+
               (
                 snapshotError
               ) => {
@@ -337,23 +529,9 @@ function TeacherActivitiesPage() {
 
   /*
    * =========================
-   * VISIBLE / FILTERED
+   * LIBRARY / TRASH
    * =========================
    */
-
-  const trashCount =
-    useMemo(
-      () =>
-        activities.filter(
-          (
-            activity
-          ) =>
-            activity.trashed
-        ).length,
-      [
-        activities,
-      ]
-    );
 
   const visibleActivities =
     useMemo(
@@ -371,9 +549,71 @@ function TeacherActivitiesPage() {
       ]
     );
 
-  const filteredActivities =
+  const trashCount =
+    useMemo(
+      () =>
+        activities.filter(
+          (
+            activity
+          ) =>
+            activity.trashed
+        ).length,
+      [
+        activities,
+      ]
+    );
+
+  const selectedTopicDefinition =
+    useMemo(
+      () =>
+        TOPICS.find(
+          (
+            topic
+          ) =>
+            topic.key ===
+            selectedTopic
+        ) ??
+        null,
+      [
+        selectedTopic,
+      ]
+    );
+
+  /*
+   * =========================
+   * TOPIC COUNTS
+   * =========================
+   */
+
+  const topicCount = (
+    topic:
+      TopicKey
+  ) =>
+    visibleActivities.filter(
+      (
+        activity
+      ) =>
+        normalizeTopic(
+          activity.topic
+        ) ===
+        topic
+    ).length;
+
+  /*
+   * =========================
+   * SELECTED TOPIC
+   * =========================
+   */
+
+  const selectedActivities =
     useMemo(
       () => {
+        if (
+          !selectedTopic
+        ) {
+          return [];
+        }
+
         const normalizedSearch =
           search
             .trim()
@@ -383,41 +623,39 @@ function TeacherActivitiesPage() {
           (
             activity
           ) => {
-            const matchesSearch =
-              !normalizedSearch ||
-              activity.title
-                .toLowerCase()
-                .includes(
-                  normalizedSearch
-                ) ||
-              activity.topic
-                .toLowerCase()
-                .includes(
-                  normalizedSearch
-                ) ||
-              activity.grade
-                .toLowerCase()
-                .includes(
-                  normalizedSearch
-                );
+            if (
+              normalizeTopic(
+                activity.topic
+              ) !==
+              selectedTopic
+            ) {
+              return false;
+            }
 
-            const matchesTopic =
-              topicFilter ===
-                "all" ||
-              activity.topic ===
-                topicFilter;
+            if (
+              !normalizedSearch
+            ) {
+              return true;
+            }
 
-            return (
-              matchesSearch &&
-              matchesTopic
-            );
+            return [
+              activity.title,
+              activity.description,
+              activity.grade,
+              activity.difficulty,
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(
+                normalizedSearch
+              );
           }
         );
       },
       [
         visibleActivities,
+        selectedTopic,
         search,
-        topicFilter,
       ]
     );
 
@@ -436,8 +674,8 @@ function TeacherActivitiesPage() {
       const confirmed =
         window.confirm(
           trash
-            ? `${activity.title} will be hidden from the library and new assignments. Existing assignments and results will stay saved. You can restore it from Trash.\n\nMove to Trash?`
-            : `${activity.title} will return to the Activity Library.\n\nRestore activity?`
+            ? `Move "${activity.title}" to Trash?\n\nThe activity will no longer be available for new assignments. Existing completed results and history will remain.`
+            : `Restore "${activity.title}" to the Activity Library?`
         );
 
       if (
@@ -463,7 +701,7 @@ function TeacherActivitiesPage() {
         trashError
       ) {
         console.error(
-          "Could not update activity trash state:",
+          "Could not update activity:",
           trashError
         );
 
@@ -480,8 +718,95 @@ function TeacherActivitiesPage() {
       }
     };
 
+  /*
+   * =========================
+   * REMOVE PERMANENTLY
+   * =========================
+   */
+
+  const handlePermanentDelete =
+    async (
+      activity:
+        Activity
+    ) => {
+      const confirmed =
+        window.confirm(
+          `Remove "${activity.title}" permanently?\n\nThe activity document will be removed and cannot be restored. Existing completed assignments, results, sessions, and history will remain saved.`
+        );
+
+      if (
+        !confirmed
+      ) {
+        return;
+      }
+
+      try {
+        setBusyActivityId(
+          activity.id
+        );
+
+        setError(
+          ""
+        );
+
+        await permanentlyDeleteActivity(
+          activity.id
+        );
+      } catch (
+        deleteError
+      ) {
+        console.error(
+          "Could not permanently remove activity:",
+          deleteError
+        );
+
+        setError(
+          deleteError instanceof
+          Error
+            ? deleteError.message
+            : "Could not permanently remove activity."
+        );
+      } finally {
+        setBusyActivityId(
+          null
+        );
+      }
+    };
+
+  /*
+   * =========================
+   * SWITCH LIBRARY / TRASH
+   * =========================
+   */
+
+  const toggleTrash =
+    () => {
+      setShowingTrash(
+        (
+          current
+        ) =>
+          !current
+      );
+
+      setSelectedTopic(
+        null
+      );
+
+      setSearch(
+        ""
+      );
+
+      setError(
+        ""
+      );
+    };
+
   return (
     <TeacherLayout>
+
+      {/* =========================
+          HEADER
+          ========================= */}
 
       <div className="teacher-activities-heading">
 
@@ -494,64 +819,25 @@ function TeacherActivitiesPage() {
           <h2>
             {showingTrash
               ? "Activity Trash"
-              : "Activities"}
+              : "Activity Library"}
           </h2>
 
           <p>
             {showingTrash
-              ? "Restore activities that were removed from the active library."
-              : "Create and manage mathematics activities for your learners."}
+              ? "Restore activities or remove old activities permanently."
+              : "Choose a mathematics topic to manage its activities."}
           </p>
 
         </div>
 
-        <div
-          style={{
-            display:
-              "flex",
-
-            alignItems:
-              "center",
-
-            gap:
-              "10px",
-
-            flexWrap:
-              "wrap",
-          }}
-        >
+        <div className="teacher-activities-heading-actions">
 
           <button
             type="button"
-            className="teacher-activities-create"
-            style={
-              showingTrash
-                ? {
-                    background:
-                      "#ffffff",
-
-                    color:
-                      "#007d72",
-                  }
-                : undefined
+            className="teacher-activities-trash-toggle"
+            onClick={
+              toggleTrash
             }
-            onClick={() => {
-              setShowingTrash(
-                !showingTrash
-              );
-
-              setSearch(
-                ""
-              );
-
-              setTopicFilter(
-                "all"
-              );
-
-              setError(
-                ""
-              );
-            }}
           >
             {showingTrash
               ? "← Back to Library"
@@ -585,349 +871,519 @@ function TeacherActivitiesPage() {
         </div>
       )}
 
-      {/* FILTERS */}
-
-      <section className="teacher-activities-toolbar">
-
-        <div className="teacher-activities-search">
-
-          <label htmlFor="teacher-activity-search">
-            SEARCH ACTIVITIES
-          </label>
-
-          <input
-            id="teacher-activity-search"
-            type="search"
-            placeholder="Search by title, topic, or grade..."
-            value={
-              search
-            }
-            onChange={(
-              event
-            ) =>
-              setSearch(
-                event.target.value
-              )
-            }
-          />
-
-        </div>
-
-        <div className="teacher-activities-filter">
-
-          <label htmlFor="teacher-activity-topic">
-            TOPIC
-          </label>
-
-          <select
-            id="teacher-activity-topic"
-            value={
-              topicFilter
-            }
-            onChange={(
-              event
-            ) =>
-              setTopicFilter(
-                event.target.value
-              )
-            }
-          >
-            <option value="all">
-              All Topics
-            </option>
-
-            <option value="Number Sense">
-              Number Sense
-            </option>
-
-            <option value="Addition">
-              Addition
-            </option>
-
-            <option value="Subtraction">
-              Subtraction
-            </option>
-
-          </select>
-
-        </div>
-
-      </section>
-
-      {/* SUMMARY */}
-
-      <div className="teacher-activities-summary">
-
-        <strong>
-          {
-            filteredActivities.length
-          }
-        </strong>
-
-        <span>
-          {filteredActivities.length ===
-          1
-            ? "activity"
-            : "activities"}
-        </span>
-
-      </div>
-
-      {/* LOADING */}
-
       {loading && (
         <div className="teacher-activities-loading">
           Loading activities...
         </div>
       )}
 
-      {/* EMPTY */}
+      {!loading && (
+        <>
 
-      {!loading &&
-        filteredActivities.length ===
-          0 && (
-          <section className="teacher-activities-empty">
+          {/* =========================
+              TOPIC CARDS
+              ========================= */}
 
-            <h3>
-              {showingTrash
-                ? visibleActivities.length ===
-                  0
-                  ? "Trash is empty"
-                  : "No matching activities"
-                : visibleActivities.length ===
-                    0
-                  ? "No activities yet"
-                  : "No matching activities"}
-            </h3>
+          <section className="teacher-activities-topic-section">
 
-            <p>
-              {showingTrash
-                ? visibleActivities.length ===
-                  0
-                  ? "Activities that you move to Trash will appear here and can be restored later."
-                  : "Try changing your search or topic filter."
-                : visibleActivities.length ===
-                    0
-                  ? "Create your first Mathalino activity to begin assigning learning tasks."
-                  : "Try changing your search or topic filter."}
-            </p>
+            <div className="teacher-activities-topic-heading">
 
-            {!showingTrash &&
-              visibleActivities.length ===
-                0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(
-                      "/teacher/activities/create"
-                    )
-                  }
-                >
-                  Create Activity
-                </button>
+              <div>
+
+                <span>
+                  TOPICS
+                </span>
+
+                <h3>
+                  Choose a Topic
+                </h3>
+
+                <p>
+                  Select a topic to view its activities.
+                </p>
+
+              </div>
+
+            </div>
+
+            <div className="teacher-activities-topic-grid">
+
+              {TOPICS.map(
+                (
+                  topic
+                ) => {
+                  const count =
+                    topicCount(
+                      topic.key
+                    );
+
+                  const active =
+                    selectedTopic ===
+                    topic.key;
+
+                  return (
+                    <button
+                      key={
+                        topic.key
+                      }
+                      type="button"
+                      className={
+                        active
+                          ? "teacher-activities-topic-card active"
+                          : "teacher-activities-topic-card"
+                      }
+                      onClick={() => {
+                        setSelectedTopic(
+                          topic.key
+                        );
+
+                        setSearch(
+                          ""
+                        );
+
+                        setError(
+                          ""
+                        );
+                      }}
+                    >
+
+                      <div className="teacher-activities-topic-symbol">
+                        {
+                          topic.symbol
+                        }
+                      </div>
+
+                      <div className="teacher-activities-topic-content">
+
+                        <h4>
+                          {
+                            topic.title
+                          }
+                        </h4>
+
+                        <p>
+                          {
+                            topic.description
+                          }
+                        </p>
+
+                      </div>
+
+                      <div className="teacher-activities-topic-count">
+
+                        <strong>
+                          {
+                            count
+                          }
+                        </strong>
+
+                        <span>
+                          {showingTrash
+                            ? "in trash"
+                            : count ===
+                                1
+                              ? "activity"
+                              : "activities"}
+                        </span>
+
+                      </div>
+
+                    </button>
+                  );
+                }
               )}
 
+            </div>
+
           </section>
-        )}
 
-      {/* LIST */}
+          {/* =========================
+              SELECT A TOPIC
+              ========================= */}
 
-      {!loading &&
-        filteredActivities.length >
-          0 && (
-          <div className="teacher-activities-list">
+          {!selectedTopic && (
+            <section className="teacher-activities-select-topic">
 
-            {filteredActivities.map(
-              (
-                activity
-              ) => {
-                const busy =
-                  busyActivityId ===
-                  activity.id;
+              <div className="teacher-activities-select-topic-icon">
+                ∑
+              </div>
 
-                return (
-                  <article
-                    key={
-                      activity.id
-                    }
-                    className="teacher-activity-card"
+              <h3>
+                Select a topic
+              </h3>
+
+              <p>
+                Choose Addition, Subtraction, or Number Sense above.
+              </p>
+
+            </section>
+          )}
+
+          {/* =========================
+              SELECTED TOPIC
+              ========================= */}
+
+          {selectedTopic &&
+            selectedTopicDefinition && (
+            <section className="teacher-activities-list-section">
+
+              <div className="teacher-activities-list-heading">
+
+                <div>
+
+                  <button
+                    type="button"
+                    className="teacher-activities-topic-back"
+                    onClick={() => {
+                      setSelectedTopic(
+                        null
+                      );
+
+                      setSearch(
+                        ""
+                      );
+                    }}
                   >
+                    ← All Topics
+                  </button>
 
-                    <div className="teacher-activity-card-top">
+                  <span>
+                    {showingTrash
+                      ? "TRASH"
+                      : "ACTIVITY LIBRARY"}
+                  </span>
 
-                      <div>
+                  <h3>
+                    {
+                      selectedTopicDefinition.title
+                    }{" "}
+                    Activities
+                  </h3>
 
-                        <span className="teacher-activity-topic">
-                          {
-                            activity.topic
+                  <p>
+                    {showingTrash
+                      ? `Activities from ${selectedTopicDefinition.title} currently in Trash.`
+                      : `Manage ${selectedTopicDefinition.title.toLowerCase()} activities.`}
+                  </p>
+
+                </div>
+
+                <div className="teacher-activities-search">
+
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx="11"
+                      cy="11"
+                      r="7"
+                    />
+
+                    <path d="m20 20-3.6-3.6" />
+                  </svg>
+
+                  <input
+                    type="search"
+                    placeholder="Search activities..."
+                    value={
+                      search
+                    }
+                    onChange={(
+                      event
+                    ) =>
+                      setSearch(
+                        event.target.value
+                      )
+                    }
+                  />
+
+                </div>
+
+              </div>
+
+              {selectedActivities.length ===
+                0 && (
+                <div className="teacher-activities-empty">
+
+                  <h4>
+                    {search
+                      ? "No matching activities"
+                      : showingTrash
+                        ? "No activities in Trash"
+                        : "No activities yet"}
+                  </h4>
+
+                  <p>
+                    {search
+                      ? "Try another search."
+                      : showingTrash
+                        ? `There are no ${selectedTopicDefinition.title} activities in Trash.`
+                        : `Create your first ${selectedTopicDefinition.title} activity.`}
+                  </p>
+
+                  {!showingTrash &&
+                    !search && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          "/teacher/activities/create"
+                        )
+                      }
+                    >
+                      Create Activity
+                    </button>
+                  )}
+
+                </div>
+              )}
+
+              {selectedActivities.length >
+                0 && (
+                <div className="teacher-activities-grid">
+
+                  {selectedActivities.map(
+                    (
+                      activity
+                    ) => {
+                      const busy =
+                        busyActivityId ===
+                        activity.id;
+
+                      return (
+                        <article
+                          key={
+                            activity.id
                           }
-                        </span>
-
-                        <h3>
-                          {activity.title ||
-                            "Untitled Activity"}
-                        </h3>
-
-                      </div>
-
-                      <span
-                        className={`teacher-activity-status ${
-                          activity.trashed
-                            ? "archived"
-                            : activity.status
-                        }`}
-                      >
-                        {activity.trashed
-                          ? "In Trash"
-                          : activity.status ===
-                              "active"
-                            ? "Active"
-                            : activity.status}
-                      </span>
-
-                    </div>
-
-                    {activity.description && (
-                      <p className="teacher-activity-description">
-                        {
-                          activity.description
-                        }
-                      </p>
-                    )}
-
-                    <div className="teacher-activity-meta">
-
-                      <div>
-                        <span>
-                          GRADE
-                        </span>
-
-                        <strong>
-                          {activity.grade ||
-                            "—"}
-                        </strong>
-                      </div>
-
-                      <div>
-                        <span>
-                          DIFFICULTY
-                        </span>
-
-                        <strong>
-                          {difficultyLabel(
-                            activity.difficulty
-                          )}
-                        </strong>
-                      </div>
-
-                      <div>
-                        <span>
-                          RANGE
-                        </span>
-
-                        <strong>
-                          {
-                            activity.minNumber
-                          }
-                          –
-                          {
-                            activity.maxNumber
-                          }
-                        </strong>
-                      </div>
-
-                      <div>
-                        <span>
-                          QUESTIONS
-                        </span>
-
-                        <strong>
-                          {
-                            activity.questionCount
-                          }
-                        </strong>
-                      </div>
-
-                    </div>
-
-                    <div className="teacher-activity-card-footer">
-
-                      <span>
-                        Created{" "}
-                        {formatDate(
-                          activity.createdAt
-                        )}
-                      </span>
-
-                      <div
-                        style={{
-                          display:
-                            "flex",
-
-                          alignItems:
-                            "center",
-
-                          gap:
-                            "7px",
-
-                          flexWrap:
-                            "wrap",
-                        }}
-                      >
-
-                        <button
-                          type="button"
-                          disabled={
-                            busy
-                          }
-                          onClick={() =>
-                            navigate(
-                              `/teacher/activities/${activity.id}`
-                            )
-                          }
+                          className="teacher-activity-card"
                         >
-                          Preview
-                        </button>
 
-                        <button
-                          type="button"
-                          disabled={
-                            busy
-                          }
-                          style={{
-                            color:
-                              showingTrash
-                                ? "#007d72"
-                                : "#a34840",
-                          }}
-                          onClick={() => {
-                            void handleTrashChange(
-                              activity,
-                              !showingTrash
-                            );
-                          }}
-                        >
-                          {busy
-                            ? "Updating..."
-                            : showingTrash
-                              ? "Restore"
-                              : "Trash"}
-                        </button>
+                          <div className="teacher-activity-card-header">
 
-                      </div>
+                            <div>
 
-                    </div>
+                              <h4>
+                                {
+                                  activity.title ||
+                                  "Untitled Activity"
+                                }
+                              </h4>
 
-                  </article>
-                );
-              }
-            )}
+                              {activity.description && (
+                                <p>
+                                  {
+                                    activity.description
+                                  }
+                                </p>
+                              )}
 
-          </div>
-        )}
+                            </div>
+
+                            <span
+                              className={`teacher-activity-status ${
+                                showingTrash
+                                  ? "trash"
+                                  : normalizeStatus(
+                                      activity.status
+                                    )
+                              }`}
+                            >
+                              {showingTrash
+                                ? "In Trash"
+                                : normalizeStatus(
+                                      activity.status
+                                    ) ===
+                                    "active"
+                                  ? "Active"
+                                  : activity.status}
+                            </span>
+
+                          </div>
+
+                          {/* No repeated topic heading here. */}
+
+                          <div className="teacher-activity-meta">
+
+                            <div>
+
+                              <span>
+                                GRADE
+                              </span>
+
+                              <strong>
+                                {gradeLabel(
+                                  activity.grade
+                                )}
+                              </strong>
+
+                            </div>
+
+                            <div>
+
+                              <span>
+                                DIFFICULTY
+                              </span>
+
+                              <strong>
+                                {difficultyLabel(
+                                  activity.difficulty
+                                )}
+                              </strong>
+
+                            </div>
+
+                            <div>
+
+                              <span>
+                                RANGE
+                              </span>
+
+                              <strong>
+                                {
+                                  activity.minNumber
+                                }
+                                –
+                                {
+                                  activity.maxNumber
+                                }
+                              </strong>
+
+                            </div>
+
+                            <div>
+
+                              <span>
+                                QUESTIONS
+                              </span>
+
+                              <strong>
+                                {
+                                  activity.questionCount
+                                }
+                              </strong>
+
+                            </div>
+
+                          </div>
+
+                          <div className="teacher-activity-card-footer">
+
+                            <span>
+                              {showingTrash
+                                ? activity.trashedAt
+                                  ? `Moved to Trash ${formatDate(
+                                      activity.trashedAt
+                                    )}`
+                                  : "Trash retention date initializing"
+                                : `Created ${formatDate(
+                                    activity.createdAt
+                                  )}`}
+                            </span>
+
+                            {!showingTrash ? (
+                              <div className="teacher-activity-actions">
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    busy
+                                  }
+                                  onClick={() =>
+                                    navigate(
+                                      `/teacher/activities/${activity.id}`
+                                    )
+                                  }
+                                >
+                                  Manage
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="danger"
+                                  disabled={
+                                    busy
+                                  }
+                                  onClick={() => {
+                                    void handleTrashChange(
+                                      activity,
+                                      true
+                                    );
+                                  }}
+                                >
+                                  {busy
+                                    ? "Updating..."
+                                    : "Move to Trash"}
+                                </button>
+
+                              </div>
+                            ) : (
+                              <div className="teacher-activity-actions">
+
+                                <button
+                                  type="button"
+                                  className="restore"
+                                  disabled={
+                                    busy
+                                  }
+                                  onClick={() => {
+                                    void handleTrashChange(
+                                      activity,
+                                      false
+                                    );
+                                  }}
+                                >
+                                  {busy
+                                    ? "Updating..."
+                                    : "Restore"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="danger"
+                                  disabled={
+                                    busy
+                                  }
+                                  onClick={() => {
+                                    void handlePermanentDelete(
+                                      activity
+                                    );
+                                  }}
+                                >
+                                  {busy
+                                    ? "Removing..."
+                                    : "Remove permanently"}
+                                </button>
+
+                              </div>
+                            )}
+
+                          </div>
+
+                        </article>
+                      );
+                    }
+                  )}
+
+                </div>
+              )}
+
+            </section>
+          )}
+
+        </>
+      )}
 
     </TeacherLayout>
   );
+}
+
+function normalizeStatus(
+  value: string
+): string {
+  return value
+    .trim()
+    .toLowerCase();
 }
 
 export default TeacherActivitiesPage;

@@ -1,12 +1,15 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   query,
-  runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
+  writeBatch,
+  type Timestamp,
 } from "firebase/firestore";
 
 import {
@@ -14,92 +17,83 @@ import {
   db,
 } from "../firebase/firebase";
 
-function unfinished(
+const TRASH_RETENTION_DAYS =
+  30;
+
+function unfinishedStatus(
   status: unknown
 ): boolean {
+  const normalized =
+    String(
+      status ?? ""
+    )
+      .trim()
+      .toLowerCase();
+
   return (
-    status ===
+    normalized ===
       "assigned" ||
-    status ===
+    normalized ===
       "in_progress"
   );
 }
 
-export async function setActivityTrashed(
-  activityId: string,
-  trash: boolean
-): Promise<void> {
+async function requireOwnedActivity(
+  activityId: string
+) {
   const user =
     auth.currentUser;
 
   if (!user) {
     throw new Error(
-      "Sign in again."
+      "Your session has expired."
     );
   }
 
-  const activityReference =
+  const reference =
     doc(
       db,
       "activities",
       activityId
     );
 
-  /*
-   * Read the activity before checking
-   * assignments. We remember the
-   * revision so we can detect an
-   * assignment created during this
-   * operation.
-   */
-  const before =
+  const snapshot =
     await getDoc(
-      activityReference
+      reference
     );
 
-  if (
-    !before.exists()
-  ) {
+  if (!snapshot.exists()) {
     throw new Error(
-      "Activity unavailable."
+      "Activity was not found."
     );
   }
 
-  const beforeData =
-    before.data();
+  const data =
+    snapshot.data();
 
   if (
-    beforeData.teacherId !==
+    data.teacherId !==
     user.uid
   ) {
     throw new Error(
-      "Activity unavailable."
+      "This activity does not belong to your account."
     );
   }
 
-  if (
-    beforeData.libraryVisible ===
-    false
-  ) {
-    throw new Error(
-      "Activity unavailable."
-    );
-  }
+  return {
+    user,
+    reference,
+    snapshot,
+    data,
+  };
+}
 
-  const revision =
-    Number(
-      beforeData.assignmentRevision ??
-        0
-    );
-
-  /*
-   * Android rule:
-   * an activity cannot be moved to
-   * Trash while an assignment is
-   * assigned or in_progress.
-   */
-  if (trash) {
-    const assignmentsQuery =
+async function hasUnfinishedAssignments(
+  teacherId: string,
+  activityId: string
+): Promise<boolean> {
+  const snapshot =
+    await getDocs(
       query(
         collection(
           db,
@@ -109,105 +103,369 @@ export async function setActivityTrashed(
         where(
           "teacherId",
           "==",
-          user.uid
-        ),
+          teacherId
+        )
+      )
+    );
 
-        where(
-          "activityId",
-          "==",
-          activityId
+  return snapshot.docs.some(
+    (
+      assignmentDocument
+    ) => {
+      const data =
+        assignmentDocument.data();
+
+      return (
+        data.activityId ===
+          activityId &&
+        unfinishedStatus(
+          data.status
         )
       );
+    }
+  );
+}
 
-    const assignments =
-      await getDocs(
-        assignmentsQuery
-      );
+/*
+ * =========================
+ * MOVE TO / RESTORE TRASH
+ * =========================
+ */
 
-    const hasUnfinished =
-      assignments.docs.some(
-        (
-          assignment
-        ) =>
-          unfinished(
-            assignment.data()
-              .status
-          )
+export async function setActivityTrashed(
+  activityId: string,
+  trash: boolean
+): Promise<void> {
+  const {
+    user,
+    reference,
+  } =
+    await requireOwnedActivity(
+      activityId
+    );
+
+  /*
+   * Activities with unfinished
+   * assignments stay protected.
+   */
+  if (trash) {
+    const protectedActivity =
+      await hasUnfinishedAssignments(
+        user.uid,
+        activityId
       );
 
     if (
-      hasUnfinished
+      protectedActivity
     ) {
       throw new Error(
-        "This activity is assigned to a learner. Complete or cancel all current assignments before moving it to Trash."
+        "This activity has unfinished assignments. Finish or cancel them before moving the activity to Trash."
       );
     }
   }
 
-  /*
-   * Final transaction protects against
-   * a simultaneous assignment.
-   */
-  await runTransaction(
-    db,
-    async (
-      transaction
-    ) => {
-      const current =
-        await transaction.get(
-          activityReference
-        );
+  await updateDoc(
+    reference,
+    {
+      trashed:
+        trash,
 
-      const currentUser =
-        auth.currentUser;
+      trashedAt:
+        trash
+          ? serverTimestamp()
+          : null,
 
-      if (
-        !current.exists() ||
-        !currentUser ||
-        currentUser.uid !==
-          user.uid
-      ) {
-        throw new Error(
-          "Activity unavailable."
-        );
-      }
-
-      const currentData =
-        current.data();
-
-      if (
-        currentData.teacherId !==
-          user.uid ||
-        currentData.libraryVisible ===
-          false
-      ) {
-        throw new Error(
-          "Activity unavailable."
-        );
-      }
-
-      if (
-        trash &&
-        Number(
-          currentData.assignmentRevision ??
-            0
-        ) !== revision
-      ) {
-        throw new Error(
-          "Assignments changed. Please try again."
-        );
-      }
-
-      transaction.update(
-        activityReference,
-        {
-          trashed:
-            trash,
-
-          updatedAt:
-            serverTimestamp(),
-        }
-      );
+      updatedAt:
+        serverTimestamp(),
     }
   );
+}
+
+/*
+ * =========================
+ * PERMANENT DELETE
+ * =========================
+ */
+
+export async function permanentlyDeleteActivity(
+  activityId: string
+): Promise<void> {
+  const {
+    user,
+    reference,
+    data,
+  } =
+    await requireOwnedActivity(
+      activityId
+    );
+
+  if (
+    data.trashed !==
+    true
+  ) {
+    throw new Error(
+      "Move the activity to Trash before removing it permanently."
+    );
+  }
+
+  const protectedActivity =
+    await hasUnfinishedAssignments(
+      user.uid,
+      activityId
+    );
+
+  if (
+    protectedActivity
+  ) {
+    throw new Error(
+      "This activity still has unfinished assignments and cannot be removed permanently."
+    );
+  }
+
+  /*
+   * Only the activity document
+   * is removed.
+   *
+   * Assignment, session, result,
+   * and recommendation history
+   * documents are not deleted.
+   */
+  await deleteDoc(
+    reference
+  );
+}
+
+/*
+ * =========================
+ * 30-DAY APP CLEANUP
+ * =========================
+ */
+
+export interface TrashCleanupResult {
+  deleted: number;
+  protected: number;
+  initialized: number;
+}
+
+function timestampMilliseconds(
+  value: unknown
+): number | null {
+  if (
+    value &&
+    typeof value ===
+      "object" &&
+    "toDate" in value &&
+    typeof (
+      value as Timestamp
+    ).toDate ===
+      "function"
+  ) {
+    return (
+      value as Timestamp
+    )
+      .toDate()
+      .getTime();
+  }
+
+  return null;
+}
+
+export async function cleanupExpiredTrashedActivities(
+  teacherId: string
+): Promise<TrashCleanupResult> {
+  const user =
+    auth.currentUser;
+
+  if (
+    !user ||
+    user.uid !==
+      teacherId
+  ) {
+    throw new Error(
+      "Teacher session is unavailable."
+    );
+  }
+
+  const [
+    activitiesSnapshot,
+    assignmentsSnapshot,
+  ] =
+    await Promise.all([
+      getDocs(
+        query(
+          collection(
+            db,
+            "activities"
+          ),
+
+          where(
+            "teacherId",
+            "==",
+            teacherId
+          )
+        )
+      ),
+
+      getDocs(
+        query(
+          collection(
+            db,
+            "assignments"
+          ),
+
+          where(
+            "teacherId",
+            "==",
+            teacherId
+          )
+        )
+      ),
+    ]);
+
+  const unfinishedActivityIds =
+    new Set<string>();
+
+  assignmentsSnapshot.docs.forEach(
+    (
+      assignmentDocument
+    ) => {
+      const data =
+        assignmentDocument.data();
+
+      if (
+        unfinishedStatus(
+          data.status
+        ) &&
+        typeof data.activityId ===
+          "string"
+      ) {
+        unfinishedActivityIds.add(
+          data.activityId
+        );
+      }
+    }
+  );
+
+  const cutoff =
+    Date.now() -
+    TRASH_RETENTION_DAYS *
+      24 *
+      60 *
+      60 *
+      1000;
+
+  const batch =
+    writeBatch(
+      db
+    );
+
+  let operations =
+    0;
+
+  const result:
+    TrashCleanupResult = {
+    deleted:
+      0,
+
+    protected:
+      0,
+
+    initialized:
+      0,
+  };
+
+  activitiesSnapshot.docs.forEach(
+    (
+      activityDocument
+    ) => {
+      const data =
+        activityDocument.data();
+
+      if (
+        data.trashed !==
+        true
+      ) {
+        return;
+      }
+
+      const trashedAt =
+        timestampMilliseconds(
+          data.trashedAt
+        );
+
+      /*
+       * Older Trash records may not
+       * yet have trashedAt.
+       *
+       * Start their 30-day period now
+       * instead of deleting them based
+       * on an unrelated old timestamp.
+       */
+      if (
+        trashedAt ===
+        null
+      ) {
+        batch.update(
+          activityDocument.ref,
+          {
+            trashedAt:
+              serverTimestamp(),
+
+            updatedAt:
+              serverTimestamp(),
+          }
+        );
+
+        operations +=
+          1;
+
+        result.initialized +=
+          1;
+
+        return;
+      }
+
+      if (
+        trashedAt >
+        cutoff
+      ) {
+        return;
+      }
+
+      if (
+        unfinishedActivityIds.has(
+          activityDocument.id
+        )
+      ) {
+        result.protected +=
+          1;
+
+        return;
+      }
+
+      /*
+       * No cascade delete:
+       * historical assignments/results
+       * remain stored.
+       */
+      batch.delete(
+        activityDocument.ref
+      );
+
+      operations +=
+        1;
+
+      result.deleted +=
+        1;
+    }
+  );
+
+  if (
+    operations >
+    0
+  ) {
+    await batch.commit();
+  }
+
+  return result;
 }

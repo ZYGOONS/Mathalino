@@ -2,6 +2,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  type CSSProperties,
 } from "react";
 
 import {
@@ -79,9 +80,8 @@ function getAccountName(
         typeof value === "string" &&
         value.trim()
     )
-    .map(
-      (value) =>
-        String(value).trim()
+    .map((value) =>
+      String(value).trim()
     )
     .join(" ");
 
@@ -98,9 +98,7 @@ function normalizeStatus(
     return "active";
   }
 
-  return value
-    .trim()
-    .toLowerCase();
+  return value.trim().toLowerCase();
 }
 
 function timestampMillis(
@@ -110,8 +108,7 @@ function timestampMillis(
     return 0;
   }
 
-  const timestamp =
-    value as Timestamp;
+  const timestamp = value as Timestamp;
 
   if (
     typeof timestamp?.toMillis ===
@@ -121,20 +118,16 @@ function timestampMillis(
   }
 
   if (
-    typeof timestamp?.toDate ===
-    "function"
+    typeof timestamp?.toDate === "function"
   ) {
-    return timestamp
-      .toDate()
-      .getTime();
+    return timestamp.toDate().getTime();
   }
 
   if (
     typeof value === "string" ||
     typeof value === "number"
   ) {
-    const parsed =
-      new Date(value).getTime();
+    const parsed = new Date(value).getTime();
 
     return Number.isNaN(parsed)
       ? 0
@@ -151,27 +144,22 @@ function formatDate(
     return "—";
   }
 
-  const timestamp =
-    value as Timestamp;
+  const timestamp = value as Timestamp;
 
   let date: Date | null = null;
 
   if (
-    typeof timestamp?.toDate ===
-    "function"
+    typeof timestamp?.toDate === "function"
   ) {
     date = timestamp.toDate();
   } else if (
     typeof value === "string" ||
     typeof value === "number"
   ) {
-    const parsed =
-      new Date(value);
+    const parsed = new Date(value);
 
     if (
-      !Number.isNaN(
-        parsed.getTime()
-      )
+      !Number.isNaN(parsed.getTime())
     ) {
       date = parsed;
     }
@@ -204,10 +192,6 @@ function roleLabel(
 
   return "Learner";
 }
-
-/* =========================
-   ICONS
-   ========================= */
 
 function DashboardIcon() {
   return (
@@ -357,6 +341,8 @@ function LogoutIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
+      width="23"
+      height="23"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"
@@ -392,34 +378,110 @@ function EyeIcon() {
   );
 }
 
-/* =========================
-   PAGE
-   ========================= */
+const logoutBackdropStyle: CSSProperties = {
+  position: "fixed",
+  inset: 0,
+  zIndex: 2000,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "20px",
+  background: "rgba(16, 45, 60, 0.38)",
+  backdropFilter: "blur(3px)",
+  WebkitBackdropFilter: "blur(3px)",
+};
+
+const logoutModalStyle: CSSProperties = {
+  width: "100%",
+  maxWidth: "420px",
+  boxSizing: "border-box",
+  padding: "30px 28px 26px",
+  border: "1px solid #d4e0dd",
+  borderRadius: "20px",
+  background: "#ffffff",
+  boxShadow: "0 22px 65px rgba(15, 23, 42, 0.18)",
+  textAlign: "center",
+};
+
+const logoutIconWrapStyle: CSSProperties = {
+  width: "52px",
+  height: "52px",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  margin: "0 auto 18px",
+  borderRadius: "50%",
+  background: "#e4f4f0",
+  color: "#007d72",
+};
+
+const logoutTitleStyle: CSSProperties = {
+  margin: 0,
+  color: "#153844",
+  fontSize: "22px",
+  fontWeight: 750,
+  lineHeight: 1.25,
+};
+
+const logoutDescriptionStyle: CSSProperties = {
+  margin: "10px auto 0",
+  color: "#677b81",
+  fontSize: "13px",
+  lineHeight: 1.6,
+};
+
+const logoutActionsStyle: CSSProperties = {
+  display: "flex",
+  justifyContent: "center",
+  gap: "10px",
+  marginTop: "25px",
+};
+
+const logoutCancelStyle: CSSProperties = {
+  minWidth: "105px",
+  minHeight: "40px",
+  padding: "0 19px",
+  border: "1px solid #cbd9d6",
+  borderRadius: "21px",
+  background: "#ffffff",
+  color: "#53666b",
+  font: "inherit",
+  fontSize: "12px",
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const logoutConfirmStyle: CSSProperties = {
+  minWidth: "105px",
+  minHeight: "40px",
+  padding: "0 19px",
+  border: "1px solid #007d72",
+  borderRadius: "21px",
+  background: "#007d72",
+  color: "#ffffff",
+  font: "inherit",
+  fontSize: "12px",
+  fontWeight: 700,
+  cursor: "pointer",
+};
 
 function DashboardPage() {
-  const navigate =
-    useNavigate();
+  const navigate = useNavigate();
 
   const [
     adminName,
     setAdminName,
-  ] = useState(
-    "Administrator"
-  );
+  ] = useState("Administrator");
 
   const [
     userAccounts,
     setUserAccounts,
-  ] = useState<
-    AccountRecord[]
-  >([]);
+  ] = useState<AccountRecord[]>([]);
 
   const [
     learnerAccounts,
     setLearnerAccounts,
-  ] = useState<
-    AccountRecord[]
-  >([]);
+  ] = useState<AccountRecord[]>([]);
 
   const [
     usersLoaded,
@@ -435,6 +497,16 @@ function DashboardPage() {
     error,
     setError,
   ] = useState("");
+
+  const [
+    logoutDialogOpen,
+    setLogoutDialogOpen,
+  ] = useState(false);
+
+  const [
+    loggingOut,
+    setLoggingOut,
+  ] = useState(false);
 
   useEffect(() => {
     let unsubscribeAdmin:
@@ -453,198 +525,131 @@ function DashboardPage() {
       onAuthStateChanged(
         auth,
         (user) => {
-          if (
-            unsubscribeAdmin
-          ) {
+          if (unsubscribeAdmin) {
             unsubscribeAdmin();
             unsubscribeAdmin = null;
           }
 
-          if (
-            unsubscribeUsers
-          ) {
+          if (unsubscribeUsers) {
             unsubscribeUsers();
             unsubscribeUsers = null;
           }
 
-          if (
-            unsubscribeLearners
-          ) {
+          if (unsubscribeLearners) {
             unsubscribeLearners();
-            unsubscribeLearners =
-              null;
+            unsubscribeLearners = null;
           }
 
           if (!user) {
-            navigate(
-              "/",
-              {
-                replace: true,
-              }
-            );
+            navigate("/", {
+              replace: true,
+            });
 
             return;
           }
 
-          /* ADMIN PROFILE */
+          unsubscribeAdmin = onSnapshot(
+            doc(db, "users", user.uid),
+            (snapshot) => {
+              if (!snapshot.exists()) {
+                return;
+              }
 
-          unsubscribeAdmin =
-            onSnapshot(
-              doc(
-                db,
-                "users",
-                user.uid
-              ),
-              (
-                snapshot
-              ) => {
-                if (
-                  !snapshot.exists()
-                ) {
-                  return;
-                }
+              const data =
+                snapshot.data();
 
-                const data =
-                  snapshot.data();
+              const role = String(
+                data.role ?? ""
+              )
+                .trim()
+                .toLowerCase();
 
-                const role =
-                  String(
-                    data.role ??
-                      ""
+              if (role !== "admin") {
+                navigate("/", {
+                  replace: true,
+                });
+
+                return;
+              }
+
+              setAdminName(
+                getAccountName(
+                  data,
+                  "Administrator"
+                )
+              );
+            },
+            (profileError) => {
+              console.error(
+                "Unable to load administrator profile:",
+                profileError
+              );
+            }
+          );
+
+          unsubscribeUsers = onSnapshot(
+            collection(db, "users"),
+            (snapshot) => {
+              const accounts: AccountRecord[] =
+                [];
+
+              snapshot.docs.forEach(
+                (document) => {
+                  const data =
+                    document.data();
+
+                  const role = String(
+                    data.role ?? ""
                   )
                     .trim()
                     .toLowerCase();
 
-                if (
-                  role !==
-                  "admin"
-                ) {
-                  navigate(
-                    "/",
-                    {
-                      replace:
-                        true,
-                    }
-                  );
-
-                  return;
-                }
-
-                setAdminName(
-                  getAccountName(
-                    data,
-                    "Administrator"
-                  )
-                );
-              },
-              (
-                profileError
-              ) => {
-                console.error(
-                  "Unable to load administrator profile:",
-                  profileError
-                );
-              }
-            );
-
-          /* TEACHER + GUARDIAN ACCOUNTS */
-
-          unsubscribeUsers =
-            onSnapshot(
-              collection(
-                db,
-                "users"
-              ),
-              (
-                snapshot
-              ) => {
-                const accounts:
-                  AccountRecord[] =
-                    [];
-
-                snapshot.docs.forEach(
-                  (
-                    document
-                  ) => {
-                    const data =
-                      document.data();
-
-                    const role =
-                      String(
-                        data.role ??
-                          ""
-                      )
-                        .trim()
-                        .toLowerCase();
-
-                    if (
-                      role !==
-                        "teacher" &&
-                      role !==
-                        "guardian"
-                    ) {
-                      return;
-                    }
-
-                    accounts.push({
-                      id:
-                        document.id,
-
-                      name:
-                        getAccountName(
-                          data
-                        ),
-
-                      email:
-                        typeof data.email ===
-                        "string"
-                          ? data.email
-                          : "",
-
-                      role:
-                        role as AccountRole,
-
-                      status:
-                        normalizeStatus(
-                          data.status
-                        ),
-
-                      createdAt:
-                        data.createdAt ??
-                        null,
-                    });
+                  if (
+                    role !== "teacher" &&
+                    role !== "guardian"
+                  ) {
+                    return;
                   }
-                );
 
-                setUserAccounts(
-                  accounts
-                );
+                  accounts.push({
+                    id: document.id,
+                    name:
+                      getAccountName(data),
+                    email:
+                      typeof data.email ===
+                      "string"
+                        ? data.email
+                        : "",
+                    role:
+                      role as AccountRole,
+                    status:
+                      normalizeStatus(
+                        data.status
+                      ),
+                    createdAt:
+                      data.createdAt ??
+                      null,
+                  });
+                }
+              );
 
-                setUsersLoaded(
-                  true
-                );
-
-                setError("");
-              },
-              (
+              setUserAccounts(accounts);
+              setUsersLoaded(true);
+              setError("");
+            },
+            (snapshotError) => {
+              console.error(
+                "Unable to load Mathalino users:",
                 snapshotError
-              ) => {
-                console.error(
-                  "Unable to load Mathalino users:",
-                  snapshotError
-                );
+              );
 
-                setUsersLoaded(
-                  true
-                );
+              setUsersLoaded(true);
 
-                setError(
-                  "Some account information could not be loaded."
-                );
-              }
-            );
-
-          /* LEARNER ACCOUNTS */
+              setError(
+                "Some account information could not be loaded."
+              );
+            }
+          );
 
           unsubscribeLearners =
             onSnapshot(
@@ -652,68 +657,50 @@ function DashboardPage() {
                 db,
                 "learners"
               ),
-              (
-                snapshot
-              ) => {
-                const learners:
-                  AccountRecord[] =
-                    snapshot.docs.map(
-                      (
-                        document
-                      ) => {
-                        const data =
-                          document.data();
+              (snapshot) => {
+                const learners: AccountRecord[] =
+                  snapshot.docs.map(
+                    (document) => {
+                      const data =
+                        document.data();
 
-                        return {
-                          id:
-                            document.id,
-
-                          name:
-                            getAccountName(
-                              data,
-                              "Learner"
-                            ),
-
-                          email:
-                            typeof data.email ===
-                            "string"
-                              ? data.email
-                              : "",
-
-                          role:
-                            "learner",
-
-                          status:
-                            normalizeStatus(
-                              data.status
-                            ),
-
-                          createdAt:
-                            data.createdAt ??
-                            null,
-                        };
-                      }
-                    );
+                      return {
+                        id: document.id,
+                        name:
+                          getAccountName(
+                            data,
+                            "Learner"
+                          ),
+                        email:
+                          typeof data.email ===
+                          "string"
+                            ? data.email
+                            : "",
+                        role: "learner",
+                        status:
+                          normalizeStatus(
+                            data.status
+                          ),
+                        createdAt:
+                          data.createdAt ??
+                          null,
+                      };
+                    }
+                  );
 
                 setLearnerAccounts(
                   learners
                 );
 
-                setLearnersLoaded(
-                  true
-                );
+                setLearnersLoaded(true);
               },
-              (
-                snapshotError
-              ) => {
+              (snapshotError) => {
                 console.error(
                   "Unable to load Mathalino learners:",
                   snapshotError
                 );
 
-                setLearnersLoaded(
-                  true
-                );
+                setLearnersLoaded(true);
 
                 setError(
                   "Some account information could not be loaded."
@@ -726,47 +713,37 @@ function DashboardPage() {
     return () => {
       unsubscribeAuth();
 
-      if (
-        unsubscribeAdmin
-      ) {
+      if (unsubscribeAdmin) {
         unsubscribeAdmin();
       }
 
-      if (
-        unsubscribeUsers
-      ) {
+      if (unsubscribeUsers) {
         unsubscribeUsers();
       }
 
-      if (
-        unsubscribeLearners
-      ) {
+      if (unsubscribeLearners) {
         unsubscribeLearners();
       }
     };
   }, [navigate]);
 
-  const teacherCount =
-    useMemo(
-      () =>
-        userAccounts.filter(
-          (account) =>
-            account.role ===
-            "teacher"
-        ).length,
-      [userAccounts]
-    );
+  const teacherCount = useMemo(
+    () =>
+      userAccounts.filter(
+        (account) =>
+          account.role === "teacher"
+      ).length,
+    [userAccounts]
+  );
 
-  const guardianCount =
-    useMemo(
-      () =>
-        userAccounts.filter(
-          (account) =>
-            account.role ===
-            "guardian"
-        ).length,
-      [userAccounts]
-    );
+  const guardianCount = useMemo(
+    () =>
+      userAccounts.filter(
+        (account) =>
+          account.role === "guardian"
+      ).length,
+    [userAccounts]
+  );
 
   const learnerCount =
     learnerAccounts.length;
@@ -776,120 +753,97 @@ function DashboardPage() {
     guardianCount +
     learnerCount;
 
-  const recentAccounts =
-    useMemo(
-      () =>
-        [
-          ...userAccounts,
-          ...learnerAccounts,
-        ]
-          .sort(
-            (
-              first,
-              second
-            ) =>
-              timestampMillis(
-                second.createdAt
-              ) -
-              timestampMillis(
-                first.createdAt
-              )
-          )
-          .slice(
-            0,
-            5
-          ),
+  const recentAccounts = useMemo(
+    () =>
       [
-        userAccounts,
-        learnerAccounts,
+        ...userAccounts,
+        ...learnerAccounts,
       ]
-    );
+        .sort(
+          (
+            first,
+            second
+          ) =>
+            timestampMillis(
+              second.createdAt
+            ) -
+            timestampMillis(
+              first.createdAt
+            )
+        )
+        .slice(0, 5),
+    [
+      userAccounts,
+      learnerAccounts,
+    ]
+  );
 
   const loading =
-    !usersLoaded ||
-    !learnersLoaded;
+    !usersLoaded || !learnersLoaded;
 
   const handleLogout =
     async () => {
-      try {
-        await signOut(
-          auth
-        );
+      if (loggingOut) {
+        return;
+      }
 
-        navigate(
-          "/",
-          {
-            replace: true,
-          }
-        );
-      } catch (
-        logoutError
-      ) {
+      try {
+        setLoggingOut(true);
+
+        await signOut(auth);
+
+        navigate("/", {
+          replace: true,
+        });
+      } catch (logoutError) {
         console.error(
           "Administrator logout failed:",
           logoutError
         );
+
+        setLoggingOut(false);
+        setLogoutDialogOpen(false);
       }
     };
 
   return (
     <div className="admin-dashboard-page">
       <div className="admin-dashboard-layout">
-
-        {/* =====================
-            SIDEBAR
-        ====================== */}
-
         <aside className="admin-dashboard-sidebar">
-
           <div>
             <div className="admin-dashboard-brand">
               <img
-                src={
-                  mathalinoLogo
-                }
+                src={mathalinoLogo}
                 alt="Mathalino Logo"
                 className="admin-dashboard-logo"
               />
 
               <div>
-                <h1>
-                  Mathalino
-                </h1>
-
-                <p>
-                  LEARN BY DOING
-                </p>
+                <h1>Mathalino</h1>
+                <p>LEARN BY DOING</p>
               </div>
             </div>
 
             <nav className="admin-dashboard-nav">
-
               <button
                 type="button"
                 className="admin-dashboard-nav-item active"
                 onClick={() =>
-                  navigate(
-                    "/dashboard"
-                  )
+                  navigate("/dashboard")
                 }
               >
                 <span className="admin-dashboard-nav-icon">
                   <DashboardIcon />
                 </span>
 
-                <span>
-                  Dashboard
-                </span>
+                <span>Dashboard</span>
               </button>
 
               <button
                 type="button"
                 className="admin-dashboard-nav-item"
                 onClick={() =>
-                  navigate(
-                    "/users"
-                  )
+                  navigate("/users")
                 }
               >
                 <span className="admin-dashboard-nav-icon">
@@ -900,12 +854,10 @@ function DashboardPage() {
                   User Accounts
                 </span>
               </button>
-
             </nav>
           </div>
 
           <div className="admin-dashboard-sidebar-bottom">
-
             <div className="admin-dashboard-access-note">
               <div className="admin-dashboard-access-icon">
                 <EyeIcon />
@@ -926,58 +878,43 @@ function DashboardPage() {
             <button
               type="button"
               className="admin-dashboard-logout"
-              onClick={() => {
-                void handleLogout();
-              }}
+              disabled={loggingOut}
+              onClick={() =>
+                setLogoutDialogOpen(true)
+              }
             >
               <LogoutIcon />
-
-              <span>
-                Log out
-              </span>
+              <span>Log out</span>
             </button>
-
           </div>
-
         </aside>
 
-        {/* =====================
-            MAIN
-        ====================== */}
-
         <main className="admin-dashboard-main">
-
-          {/* HEADER */}
-
           <header className="admin-dashboard-header">
-
             <div>
               <span className="admin-dashboard-eyebrow">
                 ADMINISTRATOR PORTAL
               </span>
 
               <h2>
-                Welcome back,{" "}
-                {adminName}.
+                Welcome back, {adminName}.
               </h2>
 
               <p>
                 View registered
-                Mathalino accounts
-                and monitor the
-                platform's user
+                Mathalino accounts and
+                monitor the
+                platform&apos;s user
                 directory.
               </p>
             </div>
 
             <div className="admin-dashboard-readonly">
               <EyeIcon />
-
               <span>
                 View-only access
               </span>
             </div>
-
           </header>
 
           {error && (
@@ -989,16 +926,10 @@ function DashboardPage() {
             </div>
           )}
 
-          {/* OVERVIEW */}
-
           <section className="admin-dashboard-section">
-
             <div className="admin-dashboard-section-heading">
               <div>
-                <span>
-                  OVERVIEW
-                </span>
-
+                <span>OVERVIEW</span>
                 <h3>
                   Account summary
                 </h3>
@@ -1011,7 +942,6 @@ function DashboardPage() {
             </div>
 
             <div className="admin-dashboard-stats">
-
               <div className="admin-dashboard-stat-card">
                 <div className="admin-dashboard-stat-top">
                   <div className="admin-dashboard-stat-icon total">
@@ -1103,15 +1033,10 @@ function DashboardPage() {
                   learner profiles
                 </p>
               </div>
-
             </div>
-
           </section>
 
-          {/* QUICK ACCESS */}
-
           <section className="admin-dashboard-section">
-
             <div className="admin-dashboard-section-heading">
               <div>
                 <span>
@@ -1125,14 +1050,11 @@ function DashboardPage() {
             </div>
 
             <div className="admin-dashboard-quick-grid">
-
               <button
                 type="button"
                 className="admin-dashboard-quick-card primary"
                 onClick={() =>
-                  navigate(
-                    "/users"
-                  )
+                  navigate("/users")
                 }
               >
                 <div className="admin-dashboard-quick-icon">
@@ -1163,7 +1085,6 @@ function DashboardPage() {
               </button>
 
               <div className="admin-dashboard-scope-card">
-
                 <div className="admin-dashboard-scope-heading">
                   <div className="admin-dashboard-scope-icon">
                     <EyeIcon />
@@ -1188,12 +1109,10 @@ function DashboardPage() {
                 </p>
 
                 <div className="admin-dashboard-scope-list">
-
                   <div>
                     <span className="admin-dashboard-check">
                       ✓
                     </span>
-
                     View teacher
                     accounts
                   </div>
@@ -1202,7 +1121,6 @@ function DashboardPage() {
                     <span className="admin-dashboard-check">
                       ✓
                     </span>
-
                     View guardian
                     accounts
                   </div>
@@ -1211,25 +1129,16 @@ function DashboardPage() {
                     <span className="admin-dashboard-check">
                       ✓
                     </span>
-
                     View learner
                     accounts
                   </div>
-
                 </div>
-
               </div>
-
             </div>
-
           </section>
 
-          {/* RECENT ACCOUNTS */}
-
           <section className="admin-dashboard-section">
-
             <div className="admin-dashboard-section-heading recent-heading">
-
               <div>
                 <span>
                   RECENT RECORDS
@@ -1244,20 +1153,15 @@ function DashboardPage() {
                 type="button"
                 className="admin-dashboard-view-all"
                 onClick={() =>
-                  navigate(
-                    "/users"
-                  )
+                  navigate("/users")
                 }
               >
                 View all accounts
-
                 <ArrowIcon />
               </button>
-
             </div>
 
             <div className="admin-dashboard-recent-card">
-
               {loading && (
                 <div className="admin-dashboard-empty">
                   Loading account
@@ -1278,31 +1182,19 @@ function DashboardPage() {
                 recentAccounts.length >
                   0 && (
                   <div className="admin-dashboard-table-wrapper">
-
                     <table className="admin-dashboard-table">
-
                       <thead>
                         <tr>
                           <th>
                             Account
                           </th>
-
-                          <th>
-                            Role
-                          </th>
-
-                          <th>
-                            Status
-                          </th>
-
-                          <th>
-                            Added
-                          </th>
+                          <th>Role</th>
+                          <th>Status</th>
+                          <th>Added</th>
                         </tr>
                       </thead>
 
                       <tbody>
-
                         {recentAccounts.map(
                           (
                             account
@@ -1312,7 +1204,6 @@ function DashboardPage() {
                             >
                               <td>
                                 <div className="admin-dashboard-account-cell">
-
                                   <div
                                     className={`admin-dashboard-account-avatar ${account.role}`}
                                   >
@@ -1335,7 +1226,6 @@ function DashboardPage() {
                                         "No email listed"}
                                     </span>
                                   </div>
-
                                 </div>
                               </td>
 
@@ -1354,7 +1244,6 @@ function DashboardPage() {
                                   className={`admin-dashboard-status ${account.status}`}
                                 >
                                   <span />
-
                                   {
                                     account.status
                                   }
@@ -1369,21 +1258,94 @@ function DashboardPage() {
                             </tr>
                           )
                         )}
-
                       </tbody>
-
                     </table>
-
                   </div>
                 )}
+            </div>
+          </section>
+        </main>
+      </div>
 
+      {logoutDialogOpen && (
+        <div
+          style={logoutBackdropStyle}
+          role="presentation"
+          onMouseDown={(event) => {
+            if (
+              event.target ===
+                event.currentTarget &&
+              !loggingOut
+            ) {
+              setLogoutDialogOpen(false);
+            }
+          }}
+        >
+          <div
+            style={logoutModalStyle}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-logout-title"
+            aria-describedby="admin-logout-description"
+          >
+            <div style={logoutIconWrapStyle}>
+              <LogoutIcon />
             </div>
 
-          </section>
+            <h3
+              id="admin-logout-title"
+              style={logoutTitleStyle}
+            >
+              Log out?
+            </h3>
 
-        </main>
+            <p
+              id="admin-logout-description"
+              style={logoutDescriptionStyle}
+            >
+              Are you sure you want to log out?
+            </p>
 
-      </div>
+            <div style={logoutActionsStyle}>
+              <button
+                type="button"
+                style={{
+                  ...logoutCancelStyle,
+                  opacity: loggingOut ? 0.55 : 1,
+                  cursor: loggingOut
+                    ? "not-allowed"
+                    : "pointer",
+                }}
+                disabled={loggingOut}
+                onClick={() =>
+                  setLogoutDialogOpen(false)
+                }
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                style={{
+                  ...logoutConfirmStyle,
+                  opacity: loggingOut ? 0.7 : 1,
+                  cursor: loggingOut
+                    ? "not-allowed"
+                    : "pointer",
+                }}
+                disabled={loggingOut}
+                onClick={() => {
+                  void handleLogout();
+                }}
+              >
+                {loggingOut
+                  ? "Logging out..."
+                  : "Log out"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

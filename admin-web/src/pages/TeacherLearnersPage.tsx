@@ -16,6 +16,7 @@ import {
   collection,
   onSnapshot,
   query,
+  Timestamp,
   where,
 } from "firebase/firestore";
 
@@ -26,43 +27,98 @@ import {
 
 import TeacherLayout from "../components/TeacherLayout";
 
+import {
+  normalizeGrade,
+  normalizeSectionName,
+  type SupportedGrade,
+} from "../services/teacherSections";
+
 import "./TeacherLearnersPage.css";
 
 interface Learner {
   id: string;
 
-  teacherId: string;
-
   firstName: string;
   lastName: string;
 
-  fullName: string;
+  grade: string;
+  section: string;
+
+  age: number | null;
 
   status: string;
 
-  createdAt: unknown;
+  rfidUid:
+    | string
+    | null;
+
+  createdAt:
+    | Timestamp
+    | null;
 }
 
-function formatDate(
-  value: unknown
+interface SectionGroup {
+  key: string;
+  name: string;
+
+  activeCount: number;
+
+  learners:
+    Learner[];
+}
+
+interface GradeGroup {
+  key: string;
+
+  grade:
+    | SupportedGrade
+    | "other";
+
+  label: string;
+
+  activeCount: number;
+  totalCount: number;
+
+  sections:
+    SectionGroup[];
+}
+
+function fullName(
+  learner:
+    Learner
 ): string {
-  if (
-    !value ||
-    typeof value !==
-      "object"
-  ) {
-    return "—";
+  return [
+    learner.firstName,
+    learner.lastName,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function isActiveLearner(
+  learner:
+    Learner
+): boolean {
+  return (
+    learner.status
+      .trim()
+      .toLowerCase() ===
+    "active"
+  );
+}
+
+function formatRegisteredDate(
+  value:
+    | Timestamp
+    | null
+): string {
+  if (!value) {
+    return "Not recorded";
   }
 
-  if (
-    "toDate" in value &&
-    typeof value.toDate ===
-      "function"
-  ) {
-    const date =
-      value.toDate();
-
-    return date.toLocaleDateString(
+  return value
+    .toDate()
+    .toLocaleDateString(
       "en-US",
       {
         month:
@@ -75,32 +131,6 @@ function formatDate(
           "numeric",
       }
     );
-  }
-
-  return "—";
-}
-
-function getLearnerName(
-  learner: Learner
-): string {
-  if (
-    learner.fullName.trim()
-  ) {
-    return learner.fullName.trim();
-  }
-
-  const name = [
-    learner.firstName,
-    learner.lastName,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-
-  return (
-    name ||
-    "Unnamed Learner"
-  );
 }
 
 function TeacherLearnersPage() {
@@ -111,9 +141,9 @@ function TeacherLearnersPage() {
     learners,
     setLearners,
   ] =
-    useState<Learner[]>(
-      []
-    );
+    useState<
+      Learner[]
+    >([]);
 
   const [
     search,
@@ -151,7 +181,9 @@ function TeacherLearnersPage() {
           user
         ) => {
           if (!user) {
-            navigate("/");
+            navigate(
+              "/"
+            );
 
             return;
           }
@@ -181,76 +213,108 @@ function TeacherLearnersPage() {
           unsubscribeLearners =
             onSnapshot(
               learnersQuery,
+
               (
                 snapshot
               ) => {
-                const learnerList =
-                  snapshot.docs.map(
-                    (
-                      learnerDocument
-                    ): Learner => {
-                      const data =
-                        learnerDocument.data();
+                const nextLearners =
+                  snapshot.docs
+                    .map(
+                      (
+                        learnerDocument
+                      ): Learner => {
+                        const data =
+                          learnerDocument.data();
 
-                      return {
-                        id:
-                          learnerDocument.id,
+                        return {
+                          id:
+                            learnerDocument.id,
 
-                        teacherId:
-                          data.teacherId ??
-                          "",
+                          firstName:
+                            String(
+                              data.firstName ??
+                                ""
+                            ),
 
-                        firstName:
-                          data.firstName ??
-                          "",
+                          lastName:
+                            String(
+                              data.lastName ??
+                                ""
+                            ),
 
-                        lastName:
-                          data.lastName ??
-                          "",
+                          grade:
+                            String(
+                              data.grade ??
+                                ""
+                            ),
 
-                        fullName:
-                          data.fullName ??
-                          "",
+                          section:
+                            String(
+                              data.section ??
+                                ""
+                            ),
 
-                        status:
-                          data.status ??
-                          "active",
+                          age:
+                            typeof data.age ===
+                            "number"
+                              ? data.age
+                              : null,
 
-                        createdAt:
-                          data.createdAt ??
-                          null,
-                      };
-                    }
-                  );
+                          status:
+                            String(
+                              data.status ??
+                                "active"
+                            ),
 
-                learnerList.sort(
-                  (
-                    first,
-                    second
-                  ) =>
-                    getLearnerName(
-                      first
-                    ).localeCompare(
-                      getLearnerName(
-                        second
-                      )
+                          rfidUid:
+                            typeof data.rfidUid ===
+                            "string" &&
+                            data.rfidUid.trim()
+                              ? data.rfidUid
+                              : null,
+
+                          createdAt:
+                            data.createdAt instanceof
+                            Timestamp
+                              ? data.createdAt
+                              : null,
+                        };
+                      }
                     )
-                );
+                    .sort(
+                      (
+                        first,
+                        second
+                      ) =>
+                        fullName(
+                          first
+                        ).localeCompare(
+                          fullName(
+                            second
+                          ),
+                          undefined,
+                          {
+                            sensitivity:
+                              "base",
+                          }
+                        )
+                    );
 
                 setLearners(
-                  learnerList
+                  nextLearners
                 );
 
                 setLoading(
                   false
                 );
               },
+
               (
-                snapshotError
+                learnerError
               ) => {
                 console.error(
                   "Could not load learners:",
-                  snapshotError
+                  learnerError
                 );
 
                 setError(
@@ -283,26 +347,50 @@ function TeacherLearnersPage() {
   const filteredLearners =
     useMemo(
       () => {
-        const keyword =
+        const normalizedSearch =
           search
             .trim()
             .toLowerCase();
 
-        if (!keyword) {
+        if (
+          !normalizedSearch
+        ) {
           return learners;
         }
 
         return learners.filter(
           (
             learner
-          ) =>
-            getLearnerName(
-              learner
-            )
-              .toLowerCase()
-              .includes(
-                keyword
-              )
+          ) => {
+            const normalizedGrade =
+              normalizeGrade(
+                learner.grade
+              );
+
+            const gradeText =
+              normalizedGrade
+                ? `grade ${normalizedGrade}`
+                : learner.grade;
+
+            const searchable =
+              [
+                learner.firstName,
+                learner.lastName,
+                fullName(
+                  learner
+                ),
+                learner.section,
+                learner.grade,
+                gradeText,
+                learner.status,
+              ]
+                .join(" ")
+                .toLowerCase();
+
+            return searchable.includes(
+              normalizedSearch
+            );
+          }
         );
       },
       [
@@ -313,12 +401,264 @@ function TeacherLearnersPage() {
 
   /*
    * =========================
-   * UI
+   * GROUP BY GRADE + SECTION
    * =========================
    */
 
+  const gradeGroups =
+    useMemo(
+      (): GradeGroup[] => {
+        const gradeMap =
+          new Map<
+            string,
+            {
+              grade:
+                | SupportedGrade
+                | "other";
+
+              label:
+                string;
+
+              learners:
+                Learner[];
+            }
+          >();
+
+        filteredLearners.forEach(
+          (
+            learner
+          ) => {
+            const normalizedGrade =
+              normalizeGrade(
+                learner.grade
+              );
+
+            const gradeKey =
+              normalizedGrade
+                ? normalizedGrade
+                : "other";
+
+            const gradeLabel =
+              normalizedGrade
+                ? `Grade ${normalizedGrade}`
+                : "Other Existing Records";
+
+            const current =
+              gradeMap.get(
+                gradeKey
+              ) ?? {
+                grade:
+                  normalizedGrade ??
+                  "other",
+
+                label:
+                  gradeLabel,
+
+                learners:
+                  [],
+              };
+
+            current.learners.push(
+              learner
+            );
+
+            gradeMap.set(
+              gradeKey,
+              current
+            );
+          }
+        );
+
+        const groups:
+          GradeGroup[] =
+          [];
+
+        gradeMap.forEach(
+          (
+            gradeData,
+            gradeKey
+          ) => {
+            const sectionMap =
+              new Map<
+                string,
+                {
+                  name:
+                    string;
+
+                  learners:
+                    Learner[];
+                }
+              >();
+
+            gradeData.learners.forEach(
+              (
+                learner
+              ) => {
+                const cleanSection =
+                  learner.section.trim();
+
+                const sectionName =
+                  cleanSection ||
+                  "Unassigned Section";
+
+                const sectionKey =
+                  cleanSection
+                    ? normalizeSectionName(
+                        cleanSection
+                      )
+                    : "__unassigned__";
+
+                const currentSection =
+                  sectionMap.get(
+                    sectionKey
+                  ) ?? {
+                    name:
+                      sectionName,
+
+                    learners:
+                      [],
+                  };
+
+                currentSection.learners.push(
+                  learner
+                );
+
+                sectionMap.set(
+                  sectionKey,
+                  currentSection
+                );
+              }
+            );
+
+            const sections =
+              Array.from(
+                sectionMap.entries()
+              )
+                .map(
+                  ([
+                    sectionKey,
+                    sectionData,
+                  ]): SectionGroup => ({
+                    key:
+                      `${gradeKey}::${sectionKey}`,
+
+                    name:
+                      sectionData.name,
+
+                    learners:
+                      sectionData.learners,
+
+                    activeCount:
+                      sectionData.learners.filter(
+                        isActiveLearner
+                      ).length,
+                  })
+                )
+                .sort(
+                  (
+                    first,
+                    second
+                  ) =>
+                    first.name.localeCompare(
+                      second.name,
+                      undefined,
+                      {
+                        numeric:
+                          true,
+
+                        sensitivity:
+                          "base",
+                      }
+                    )
+                );
+
+            groups.push({
+              key:
+                gradeKey,
+
+              grade:
+                gradeData.grade,
+
+              label:
+                gradeData.label,
+
+              activeCount:
+                gradeData.learners.filter(
+                  isActiveLearner
+                ).length,
+
+              totalCount:
+                gradeData.learners.length,
+
+              sections,
+            });
+          }
+        );
+
+        return groups.sort(
+          (
+            first,
+            second
+          ) => {
+            const order = {
+              "1": 1,
+              "2": 2,
+              other: 3,
+            };
+
+            return (
+              order[
+                first.grade
+              ] -
+              order[
+                second.grade
+              ]
+            );
+          }
+        );
+      },
+      [
+        filteredLearners,
+      ]
+    );
+
+  const activeLearnerCount =
+    useMemo(
+      () =>
+        learners.filter(
+          isActiveLearner
+        ).length,
+      [
+        learners,
+      ]
+    );
+
+  /*
+   * =========================
+   * LOADING
+   * =========================
+   */
+
+  if (
+    loading
+  ) {
+    return (
+      <TeacherLayout>
+
+        <div className="teacher-learners-loading">
+          Loading learners...
+        </div>
+
+      </TeacherLayout>
+    );
+  }
+
   return (
     <TeacherLayout>
+
+      {/* =========================
+          PAGE HEADER
+          ========================= */}
 
       <div className="teacher-learners-heading">
 
@@ -333,9 +673,7 @@ function TeacherLearnersPage() {
           </h2>
 
           <p>
-            View and manage learners
-            assigned to your teacher
-            account.
+            View your class by grade and section.
           </p>
 
         </div>
@@ -381,26 +719,124 @@ function TeacherLearnersPage() {
         </div>
       )}
 
-      <section className="teacher-learners-card">
+      {/* =========================
+          CLASS SUMMARY
+          ========================= */}
 
-        <div className="teacher-learners-toolbar">
+      <section className="teacher-learners-summary">
 
-          <div>
+        <div>
 
-            <h3>
-              Learner Accounts
-            </h3>
+          <span>
+            ACTIVE LEARNERS
+          </span>
 
-            <p>
-              Only learners assigned to
-              you are displayed.
-            </p>
+          <strong>
+            {
+              activeLearnerCount
+            }
+          </strong>
 
-          </div>
+          <small>
+            Currently active
+          </small>
+
+        </div>
+
+        <div>
+
+          <span>
+            GRADE 1
+          </span>
+
+          <strong>
+            {
+              learners.filter(
+                (
+                  learner
+                ) =>
+                  normalizeGrade(
+                    learner.grade
+                  ) ===
+                  "1"
+              ).length
+            }
+          </strong>
+
+          <small>
+            Registered learners
+          </small>
+
+        </div>
+
+        <div>
+
+          <span>
+            GRADE 2
+          </span>
+
+          <strong>
+            {
+              learners.filter(
+                (
+                  learner
+                ) =>
+                  normalizeGrade(
+                    learner.grade
+                  ) ===
+                  "2"
+              ).length
+            }
+          </strong>
+
+          <small>
+            Registered learners
+          </small>
+
+        </div>
+
+      </section>
+
+      {/* =========================
+          SEARCH
+          ========================= */}
+
+      <section className="teacher-learners-search-card">
+
+        <div>
+
+          <span>
+            MY CLASS
+          </span>
+
+          <h3>
+            Learners by Grade & Section
+          </h3>
+
+          <p>
+            Search by learner name, grade, section, or status.
+          </p>
+
+        </div>
+
+        <div className="teacher-learners-search">
+
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <circle
+              cx="11"
+              cy="11"
+              r="7"
+            />
+
+            <path d="m20 20-3.6-3.6" />
+          </svg>
 
           <input
             type="search"
-            placeholder="Search learner..."
+            placeholder="Search learners..."
             value={
               search
             }
@@ -415,125 +851,307 @@ function TeacherLearnersPage() {
 
         </div>
 
-        {loading && (
-          <div className="teacher-learners-message">
-            Loading learners...
-          </div>
+      </section>
+
+      {/* =========================
+          EMPTY
+          ========================= */}
+
+      {learners.length ===
+        0 && (
+        <section className="teacher-learners-empty">
+
+          <h3>
+            No learners yet
+          </h3>
+
+          <p>
+            Create your first learner to start building your class.
+          </p>
+
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                "/teacher/learners/create"
+              )
+            }
+          >
+            Create Learner
+          </button>
+
+        </section>
+      )}
+
+      {learners.length >
+        0 &&
+        filteredLearners.length ===
+          0 && (
+          <section className="teacher-learners-empty">
+
+            <h3>
+              No matching learners
+            </h3>
+
+            <p>
+              Try a different learner name, grade, or section.
+            </p>
+
+          </section>
         )}
 
-        {!loading &&
-          filteredLearners.length ===
-            0 && (
-            <div className="teacher-learners-message">
+      {/* =========================
+          GRADE GROUPS
+          ========================= */}
 
-              {search
-                ? "No learners match your search."
-                : "No learners found. Create your first learner to get started."}
+      <div className="teacher-learners-grade-list">
 
-            </div>
-          )}
+        {gradeGroups.map(
+          (
+            gradeGroup
+          ) => (
+            <section
+              key={
+                gradeGroup.key
+              }
+              className="teacher-learners-grade-card"
+            >
 
-        {!loading &&
-          filteredLearners.length >
-            0 && (
-            <div className="teacher-learners-table-wrapper">
+              {/* GRADE HEADER */}
 
-              <table className="teacher-learners-table">
+              <div className="teacher-learners-grade-header">
 
-                <thead>
+                <div>
 
-                  <tr>
+                  <span>
+                    CLASS GROUP
+                  </span>
 
-                    <th>
-                      Learner
-                    </th>
+                  <h3>
+                    {
+                      gradeGroup.label
+                    }
+                  </h3>
 
-                    <th>
-                      Status
-                    </th>
+                </div>
 
-                    <th>
-                      Registered
-                    </th>
+                <div className="teacher-learners-grade-count">
 
-                    <th>
-                      Action
-                    </th>
+                  <strong>
+                    {
+                      gradeGroup.activeCount
+                    }
+                  </strong>
 
-                  </tr>
+                  <span>
+                    active of{" "}
+                    {
+                      gradeGroup.totalCount
+                    }
+                  </span>
 
-                </thead>
+                </div>
 
-                <tbody>
+              </div>
 
-                  {filteredLearners.map(
-                    (
-                      learner
-                    ) => (
-                      <tr
-                        key={
-                          learner.id
-                        }
-                      >
+              {/* SECTIONS */}
 
-                        <td className="teacher-learner-name">
-                          {getLearnerName(
-                            learner
-                          )}
-                        </td>
+              <div className="teacher-learners-sections">
 
-                        <td>
+                {gradeGroup.sections.map(
+                  (
+                    section
+                  ) => (
+                    <div
+                      key={
+                        section.key
+                      }
+                      className="teacher-learners-section"
+                    >
 
-                          <span
-                            className={
-                              learner.status ===
-                              "active"
-                                ? "teacher-learner-list-status active"
-                                : "teacher-learner-list-status inactive"
-                            }
-                          >
-                            {learner.status ===
-                            "active"
-                              ? "Active"
-                              : "Inactive"}
+                      <div className="teacher-learners-section-header">
+
+                        <div>
+
+                          <span>
+                            SECTION
                           </span>
 
-                        </td>
-
-                        <td>
-                          {formatDate(
-                            learner.createdAt
-                          )}
-                        </td>
-
-                        <td>
-
-                          <button
-                            type="button"
-                            className="teacher-learner-view-button"
-                            onClick={() =>
-                              navigate(
-                                `/teacher/learners/${learner.id}`
-                              )
+                          <h4>
+                            {
+                              section.name
                             }
-                          >
-                            View Details
-                          </button>
+                          </h4>
 
-                        </td>
+                        </div>
 
-                      </tr>
-                    )
-                  )}
+                        <div className="teacher-learners-section-count">
 
-                </tbody>
+                          <strong>
+                            {
+                              section.activeCount
+                            }
+                          </strong>
 
-              </table>
+                          <span>
+                            active{" "}
+                            {
+                              section.learners.length !==
+                                section.activeCount &&
+                              `· ${section.learners.length} total`
+                            }
+                          </span>
 
-            </div>
-          )}
+                        </div>
 
-      </section>
+                      </div>
+
+                      <div className="teacher-learners-section-list">
+
+                        {section.learners.map(
+                          (
+                            learner
+                          ) => (
+                            <article
+                              key={
+                                learner.id
+                              }
+                              className="teacher-learner-row"
+                            >
+
+                              <div className="teacher-learner-avatar">
+                                {
+                                  (
+                                    learner.firstName.charAt(
+                                      0
+                                    ) ||
+                                    learner.lastName.charAt(
+                                      0
+                                    ) ||
+                                    "L"
+                                  ).toUpperCase()
+                                }
+                              </div>
+
+                              <div className="teacher-learner-primary">
+
+                                <strong>
+                                  {
+                                    fullName(
+                                      learner
+                                    ) ||
+                                    "Unnamed Learner"
+                                  }
+                                </strong>
+
+                                <span>
+                                  {normalizeGrade(
+                                    learner.grade
+                                  )
+                                    ? `Grade ${normalizeGrade(
+                                        learner.grade
+                                      )}`
+                                    : learner.grade ||
+                                      "Grade not set"}
+
+                                  {" · "}
+
+                                  {
+                                    learner.section ||
+                                    "No section"
+                                  }
+                                </span>
+
+                              </div>
+
+                              <div className="teacher-learner-info">
+
+                                <span>
+                                  STATUS
+                                </span>
+
+                                <strong
+                                  className={
+                                    isActiveLearner(
+                                      learner
+                                    )
+                                      ? "active"
+                                      : "inactive"
+                                  }
+                                >
+                                  {
+                                    learner.status ||
+                                    "Active"
+                                  }
+                                </strong>
+
+                              </div>
+
+                              <div className="teacher-learner-info">
+
+                                <span>
+                                  RFID
+                                </span>
+
+                                <strong
+                                  className={
+                                    learner.rfidUid
+                                      ? "linked"
+                                      : ""
+                                  }
+                                >
+                                  {learner.rfidUid
+                                    ? "Linked"
+                                    : "Not linked"}
+                                </strong>
+
+                              </div>
+
+                              <div className="teacher-learner-info registered">
+
+                                <span>
+                                  REGISTERED
+                                </span>
+
+                                <strong>
+                                  {
+                                    formatRegisteredDate(
+                                      learner.createdAt
+                                    )
+                                  }
+                                </strong>
+
+                              </div>
+
+                              <button
+                                type="button"
+                                className="teacher-learner-details"
+                                onClick={() =>
+                                  navigate(
+                                    `/teacher/learners/${learner.id}`
+                                  )
+                                }
+                              >
+                                View Details
+                              </button>
+
+                            </article>
+                          )
+                        )}
+
+                      </div>
+
+                    </div>
+                  )
+                )}
+
+              </div>
+
+            </section>
+          )
+        )}
+
+      </div>
 
     </TeacherLayout>
   );

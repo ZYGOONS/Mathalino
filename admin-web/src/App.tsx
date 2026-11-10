@@ -14,6 +14,7 @@ import TeacherDashboardPage from "./pages/TeacherDashboardPage";
 
 import TeacherLearnersPage from "./pages/TeacherLearnersPage";
 import TeacherCreateLearnerPage from "./pages/TeacherCreateLearnerPage";
+import TeacherImportLearnersPage from "./pages/TeacherImportLearnersPage";
 import TeacherLearnerDetailsPage from "./pages/TeacherLearnerDetailsPage";
 import TeacherEditLearnerPage from "./pages/TeacherEditLearnerPage";
 import TeacherLinkRfidPage from "./pages/TeacherLinkRfidPage";
@@ -23,6 +24,7 @@ import TeacherLearnerPerformancePage from "./pages/TeacherLearnerPerformancePage
 import TeacherSessionResultsPage from "./pages/TeacherSessionResultsPage";
 import TeacherRecommendationHistoryPage from "./pages/TeacherRecommendationHistoryPage";
 
+import TeacherSectionsPage from "./pages/TeacherSectionsPage";
 import TeacherAssignActivityPage from "./pages/TeacherAssignActivityPage";
 
 import TeacherActivitiesPage from "./pages/TeacherActivitiesPage";
@@ -134,6 +136,17 @@ function App() {
       />
 
       <Route
+        path="/teacher/learners/import"
+        element={
+          <ProtectedRoute
+            allowedRole="teacher"
+          >
+            <TeacherImportLearnersPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
         path="/teacher/learners/:learnerId/edit"
         element={
           <ProtectedRoute
@@ -217,6 +230,21 @@ function App() {
             allowedRole="teacher"
           >
             <TeacherLearnerDetailsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* =====================
+          SECTIONS
+          ===================== */}
+
+      <Route
+        path="/teacher/sections"
+        element={
+          <ProtectedRoute
+            allowedRole="teacher"
+          >
+            <TeacherSectionsPage />
           </ProtectedRoute>
         }
       />
