@@ -57,6 +57,7 @@ interface Assignment {
   activityTitle: string;
 
   topic: string;
+  difficulty: string;
 
   status: string;
 
@@ -213,6 +214,281 @@ function recommendationStatus(
     default:
       return "PENDING REVIEW";
   }
+}
+
+function normalizeDifficulty(
+  value: string
+): string {
+  switch (
+    value
+      .trim()
+      .toLowerCase()
+  ) {
+    case "average":
+      return "average";
+
+    case "difficult":
+      return "difficult";
+
+    default:
+      return "easy";
+  }
+}
+
+function difficultyRank(
+  value: string
+): number {
+  switch (
+    normalizeDifficulty(
+      value
+    )
+  ) {
+    case "average":
+      return 1;
+
+    case "difficult":
+      return 2;
+
+    default:
+      return 0;
+  }
+}
+
+function recommendationResultSummary(
+  assignments:
+    Assignment[],
+  topic: string
+): string {
+  const scored =
+    assignments.filter(
+      (
+        assignment
+      ) =>
+        assignment.status
+          .toLowerCase() ===
+          "completed" &&
+        assignment.topic
+          .toLowerCase() ===
+          topic.toLowerCase() &&
+        assignment.score !==
+          null &&
+        assignment.totalQuestions !==
+          null &&
+        assignment.totalQuestions >
+          0 &&
+        assignment.score >=
+          0 &&
+        assignment.score <=
+          assignment.totalQuestions
+    );
+
+  if (
+    scored.length ===
+    0
+  ) {
+    return "Scored results are unavailable.";
+  }
+
+  const correct =
+    scored.reduce(
+      (
+        total,
+        assignment
+      ) =>
+        total +
+        (
+          assignment.score ??
+          0
+        ),
+      0
+    );
+
+  const questions =
+    scored.reduce(
+      (
+        total,
+        assignment
+      ) =>
+        total +
+        (
+          assignment.totalQuestions ??
+          0
+        ),
+      0
+    );
+
+  return `${correct} of ${questions} correct across ${scored.length} ${scored.length === 1 ? "activity" : "activities"}, including retries.`;
+}
+
+function recommendationFirstTryText(
+  recommendation:
+    AdaptiveRecommendation,
+  sourceAssignment:
+    Assignment | null
+): string {
+  if (
+    !sourceAssignment ||
+    sourceAssignment.totalQuestions ===
+      null ||
+    sourceAssignment.totalQuestions <=
+      0
+  ) {
+    return "First-try results are unavailable.";
+  }
+
+  const match =
+    recommendation.evidence.match(
+      /(?:^|;)\s*(\d+)\s+were correct on the first attempt\./i
+    );
+
+  if (
+    !match
+  ) {
+    return "First-try results are unavailable.";
+  }
+
+  const firstTryCorrect =
+    Number(
+      match[1]
+    );
+
+  if (
+    !Number.isInteger(
+      firstTryCorrect
+    ) ||
+    firstTryCorrect <
+      0 ||
+    firstTryCorrect >
+      sourceAssignment.totalQuestions
+  ) {
+    return "First-try results are unavailable.";
+  }
+
+  const percentage =
+    Math.trunc(
+      (
+        firstTryCorrect *
+        100
+      ) /
+        sourceAssignment.totalQuestions
+    );
+
+  return `${percentage}% correct on the first try.`;
+}
+
+function recommendationHasEnoughPractice(
+  recommendation:
+    AdaptiveRecommendation,
+  assignments:
+    Assignment[]
+): boolean {
+  const evidence =
+    assignments.filter(
+      (
+        assignment
+      ) =>
+        assignment.status
+          .toLowerCase() ===
+          "completed" &&
+        assignment.topic
+          .toLowerCase() ===
+          recommendation.topic
+            .toLowerCase() &&
+        normalizeDifficulty(
+          assignment.difficulty
+        ) ===
+          normalizeDifficulty(
+            recommendation.currentDifficulty
+          ) &&
+        assignment.score !==
+          null &&
+        assignment.totalQuestions !==
+          null &&
+        assignment.totalQuestions >
+          0 &&
+        assignment.score >=
+          0 &&
+        assignment.score <=
+          assignment.totalQuestions
+    );
+
+  const evidenceQuestions =
+    evidence.reduce(
+      (
+        total,
+        assignment
+      ) =>
+        total +
+        (
+          assignment.totalQuestions ??
+          0
+        ),
+      0
+    );
+
+  const sourceAssignment =
+    assignments.find(
+      (
+        assignment
+      ) =>
+        assignment.id ===
+        recommendation.sourceAssignmentId
+    ) ??
+    null;
+
+  return (
+    evidence.length >=
+      2 &&
+    evidenceQuestions >=
+      10 &&
+    (
+      sourceAssignment
+        ?.totalQuestions ??
+      0
+    ) >=
+      5
+  );
+}
+
+function recommendationNextStep(
+  recommendation:
+    AdaptiveRecommendation,
+  enoughPractice:
+    boolean
+): string {
+  const current =
+    difficultyRank(
+      recommendation.currentDifficulty
+    );
+
+  const next =
+    difficultyRank(
+      recommendation.recommendedDifficulty
+    );
+
+  if (
+    next >
+    current
+  ) {
+    return "Ready for a harder level.";
+  }
+
+  if (
+    next <
+    current
+  ) {
+    return "Try an easier level to build basic skills.";
+  }
+
+  if (
+    recommendation.masteryPercent >=
+      80 &&
+    !enoughPractice
+  ) {
+    return "Complete more activities before changing levels.";
+  }
+
+  return "Keep this level and practice more.";
 }
 
 function recommendationFromData(
@@ -561,6 +837,10 @@ function TeacherLearnerPerformancePage() {
                             data.topic ??
                             "",
 
+                          difficulty:
+                            data.difficulty ??
+                            "easy",
+
                           status:
                             data.status ??
                             "",
@@ -877,6 +1157,50 @@ function TeacherLearnerPerformancePage() {
         recommendation.status ===
         "pending"
     ).length;
+
+  const recommendationSourceAssignment =
+    currentRecommendation
+      ? completedAssignments.find(
+          (
+            assignment
+          ) =>
+            assignment.id ===
+            currentRecommendation.sourceAssignmentId
+        ) ??
+        null
+      : null;
+
+  const recommendationSummary =
+    currentRecommendation
+      ? recommendationResultSummary(
+          completedAssignments,
+          currentRecommendation.topic
+        )
+      : "";
+
+  const recommendationFirstTry =
+    currentRecommendation
+      ? recommendationFirstTryText(
+          currentRecommendation,
+          recommendationSourceAssignment
+        )
+      : "";
+
+  const recommendationEnoughPractice =
+    currentRecommendation
+      ? recommendationHasEnoughPractice(
+          currentRecommendation,
+          completedAssignments
+        )
+      : false;
+
+  const recommendationStep =
+    currentRecommendation
+      ? recommendationNextStep(
+          currentRecommendation,
+          recommendationEnoughPractice
+        )
+      : "";
 
   const handleReview =
     async (
@@ -1216,12 +1540,8 @@ function TeacherLearnerPerformancePage() {
           <h4>
             {
               currentRecommendation.topic
-            }{" "}
-            practice
-          </h4>
-
-          <p className="teacher-performance-recommendation-summary">
-
+            }
+            {" · "}
             {capitalized(
               currentRecommendation.recommendedDifficulty
             )}
@@ -1233,17 +1553,24 @@ function TeacherLearnerPerformancePage() {
             {
               currentRecommendation.recommendedMaxNumber
             }
-            {" · "}
-            {
-              currentRecommendation.questionCount
-            }{" "}
-            questions
+          </h4>
 
+          <p className="teacher-performance-recommendation-summary">
+            {
+              recommendationSummary
+            }
           </p>
 
           <p className="teacher-performance-recommendation-reason">
             {
-              currentRecommendation.reason
+              recommendationFirstTry
+            }
+          </p>
+
+          <p className="teacher-performance-recommendation-reason">
+            Next step:{" "}
+            {
+              recommendationStep
             }
           </p>
 
@@ -1348,12 +1675,18 @@ function TeacherLearnerPerformancePage() {
               }
             >
               {whyOpen
-                ? "Hide details"
-                : "Why this?"}
+                ? "Hide why"
+                : "Why?"}
             </button>
 
             {whyOpen && (
               <div className="teacher-performance-evidence">
+
+                <p>
+                  {
+                    currentRecommendation.reason
+                  }
+                </p>
 
                 <p>
                   {
@@ -1385,6 +1718,26 @@ function TeacherLearnerPerformancePage() {
                   {
                     currentRecommendation.currentMaxNumber
                   }
+                </p>
+
+                <p>
+                  Recommended:{" "}
+                  {capitalized(
+                    currentRecommendation.recommendedDifficulty
+                  )}
+                  {" · "}
+                  {
+                    currentRecommendation.recommendedMinNumber
+                  }
+                  –
+                  {
+                    currentRecommendation.recommendedMaxNumber
+                  }
+                  {" · "}
+                  {
+                    currentRecommendation.questionCount
+                  }{" "}
+                  questions
                 </p>
 
               </div>

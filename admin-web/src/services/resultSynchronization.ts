@@ -738,7 +738,9 @@ function buildRecommendation(
       number,
     ];
 
-  if (holdHigh) {
+  if (
+    holdHigh
+  ) {
     const minimum =
       clamp(
         source.minNumber,
@@ -1069,9 +1071,11 @@ async function loadAttemptEvidence(
   let latest:
     | {
         id: string;
+
         endedAt:
           | Timestamp
           | null;
+
         totalQuestions:
           number;
       }
@@ -1132,7 +1136,9 @@ async function loadAttemptEvidence(
     }
   }
 
-  if (!latest) {
+  if (
+    !latest
+  ) {
     return {
       text:
         "Latest source session: attempt details unavailable.",
@@ -1306,25 +1312,6 @@ function randomInteger(
       )
   ) +
     minimum;
-}
-
-function difficultyMaximum(
-  difficulty: string
-): number {
-  switch (
-    difficulty
-      .trim()
-      .toLowerCase()
-  ) {
-    case "average":
-      return 20;
-
-    case "difficult":
-      return 50;
-
-    default:
-      return 10;
-  }
 }
 
 interface QuestionDraft {
@@ -1547,7 +1534,13 @@ function generateNumberSense(
 
     return {
       key:
-        `${type}:${Math.min(first, second)}:${Math.max(first, second)}`,
+        `${type}:${Math.min(
+          first,
+          second
+        )}:${Math.max(
+          first,
+          second
+        )}`,
 
       prompt:
         `Which number is ${type}: ${first} or ${second}?`,
@@ -1675,7 +1668,8 @@ function generateNumberSense(
 
 function createPreviewQuestions(
   topic: string,
-  difficulty: string,
+  recommendedMinimum: number,
+  recommendedMaximum: number,
   source:
     AssignmentRecord
 ): PreviewQuestion[] {
@@ -1690,15 +1684,15 @@ function createPreviewQuestions(
     );
   }
 
-  const count =
+  const sourceCount =
     source.totalQuestions;
 
   if (
-    count ===
+    sourceCount ===
       null ||
-    count <
+    sourceCount <
       1 ||
-    count >
+    sourceCount >
       100
   ) {
     throw new Error(
@@ -1706,18 +1700,53 @@ function createPreviewQuestions(
     );
   }
 
+  /*
+   * Newly generated recommendation
+   * previews must contain at least
+   * five questions.
+   */
+  const count =
+    Math.max(
+      5,
+      sourceCount
+    );
+
   const minimum =
-    0;
+    recommendedMinimum;
 
   const maximum =
-    difficultyMaximum(
-      difficulty
+    recommendedMaximum;
+
+  /*
+   * Keep the exact range selected
+   * by the recommendation engine.
+   *
+   * Do not replace it with the
+   * difficulty default.
+   */
+  if (
+    !Number.isInteger(
+      minimum
+    ) ||
+    !Number.isInteger(
+      maximum
+    ) ||
+    minimum <
+      0 ||
+    maximum >
+      50 ||
+    minimum >
+      maximum
+  ) {
+    throw new Error(
+      "Recommendation number range is invalid."
     );
+  }
 
   const random =
     seededRandom(
       javaStringHash(
-        source.id
+        `${source.id}:${minimum}:${maximum}`
       )
     );
 
@@ -1802,7 +1831,7 @@ function createPreviewQuestions(
     count
   ) {
     throw new Error(
-      "Could not create enough unique recommendation questions."
+      `Could not create at least ${count} unique ${topic} questions within the recommended ${minimum}–${maximum} range.`
     );
   }
 
@@ -1883,7 +1912,9 @@ async function ensureTopicRecommendation(
       null
     );
 
-  if (!initial) {
+  if (
+    !initial
+  ) {
     return;
   }
 
@@ -1900,7 +1931,9 @@ async function ensureTopicRecommendation(
       attemptEvidence.firstAttemptPercent
     );
 
-  if (!draft) {
+  if (
+    !draft
+  ) {
     return;
   }
 
@@ -1919,7 +1952,9 @@ async function ensureTopicRecommendation(
         draft.sourceAssignmentId
     );
 
-  if (!source) {
+  if (
+    !source
+  ) {
     throw new Error(
       "Recommendation source assignment was not found."
     );
@@ -2048,9 +2083,10 @@ async function ensureTopicRecommendation(
             0;
 
         /*
-         * Android preserves teacher
-         * review state when enriching
-         * the same recommendation.
+         * Preserve the teacher's
+         * existing review state when
+         * enriching the same
+         * recommendation.
          */
 
         if (
@@ -2076,21 +2112,23 @@ async function ensureTopicRecommendation(
           );
         }
 
+        /*
+         * Only a pending recommendation
+         * with no preview is enriched.
+         *
+         * Existing approved or dismissed
+         * recommendations are untouched.
+         */
         if (
           existingStatus ===
             "pending" &&
           !previewExists
         ) {
-          const existingDifficulty =
-            String(
-              existingData.recommendedDifficulty ??
-                draft.recommendedDifficulty
-            );
-
           const preview =
             createPreviewQuestions(
               draft.topic,
-              existingDifficulty,
+              draft.recommendedMinNumber,
+              draft.recommendedMaxNumber,
               source
             );
 
@@ -2102,12 +2140,10 @@ async function ensureTopicRecommendation(
               preview,
 
             recommendedMinNumber:
-              0,
+              draft.recommendedMinNumber,
 
             recommendedMaxNumber:
-              difficultyMaximum(
-                existingDifficulty
-              ),
+              draft.recommendedMaxNumber,
           };
 
           transaction.update(
@@ -2149,7 +2185,8 @@ async function ensureTopicRecommendation(
       const preview =
         createPreviewQuestions(
           draft.topic,
-          draft.recommendedDifficulty,
+          draft.recommendedMinNumber,
+          draft.recommendedMaxNumber,
           source
         );
 
@@ -2189,12 +2226,10 @@ async function ensureTopicRecommendation(
           draft.recommendedDifficulty,
 
         recommendedMinNumber:
-          0,
+          draft.recommendedMinNumber,
 
         recommendedMaxNumber:
-          difficultyMaximum(
-            draft.recommendedDifficulty
-          ),
+          draft.recommendedMaxNumber,
 
         reason:
           draft.reason,
@@ -2243,11 +2278,8 @@ async function refreshRecommendations(
     AssignmentRecord[]
 ): Promise<void> {
   /*
-   * Android calls ensureCurrent()
-   * across all supported topics.
-   *
-   * Each topic list may or may not
-   * produce a recommendation.
+   * Refresh recommendations across
+   * all supported topics.
    */
 
   for (
@@ -2269,15 +2301,6 @@ async function refreshRecommendations(
     ) {
       continue;
     }
-
-    /*
-     * RecommendationEngine itself
-     * chooses the weakest attempted
-     * topic. With a topic-only list,
-     * this produces that topic's
-     * recommendation exactly like
-     * Android ensureTopic().
-     */
 
     await ensureTopicRecommendation(
       teacherId,

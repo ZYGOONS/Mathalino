@@ -19,10 +19,10 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
-  writeBatch,
   type DocumentData,
   type Timestamp,
 } from "firebase/firestore";
@@ -44,6 +44,7 @@ type RequestStatus =
 
 interface GuardianRequestRow {
   id: string;
+
   guardianId: string;
   guardianLabel: string;
 
@@ -60,14 +61,16 @@ function getDisplayName(
   data: DocumentData
 ): string {
   if (
-    typeof data.fullName === "string" &&
+    typeof data.fullName ===
+      "string" &&
     data.fullName.trim()
   ) {
     return data.fullName;
   }
 
   if (
-    typeof data.displayName === "string" &&
+    typeof data.displayName ===
+      "string" &&
     data.displayName.trim()
   ) {
     return data.displayName;
@@ -81,28 +84,34 @@ function getDisplayName(
     .filter(Boolean)
     .join(" ");
 
-  return name || "Unnamed Learner";
+  return (
+    name ||
+    "Unnamed Learner"
+  );
 }
 
 function getGuardianLabel(
   data: DocumentData
 ): string {
   if (
-    typeof data.guardianName === "string" &&
+    typeof data.guardianName ===
+      "string" &&
     data.guardianName.trim()
   ) {
     return data.guardianName;
   }
 
   if (
-    typeof data.guardianEmail === "string" &&
+    typeof data.guardianEmail ===
+      "string" &&
     data.guardianEmail.trim()
   ) {
     return data.guardianEmail;
   }
 
   if (
-    typeof data.guardianId === "string" &&
+    typeof data.guardianId ===
+      "string" &&
     data.guardianId.trim()
   ) {
     return data.guardianId;
@@ -130,9 +139,14 @@ function formatTimestamp(
       .toLocaleDateString(
         "en-US",
         {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
+          year:
+            "numeric",
+
+          month:
+            "short",
+
+          day:
+            "numeric",
         }
       );
   }
@@ -148,188 +162,338 @@ function formatStatus(
   }
 
   return (
-    status.charAt(0).toUpperCase() +
-    status.slice(1).toLowerCase()
+    status
+      .charAt(0)
+      .toUpperCase() +
+    status
+      .slice(1)
+      .toLowerCase()
   );
 }
 
+function getGuardianRequestErrorMessage(
+  error: unknown,
+  fallback: string
+): string {
+  if (
+    error &&
+    typeof error ===
+      "object" &&
+    "code" in error
+  ) {
+    const code =
+      String(
+        (
+          error as {
+            code?: unknown;
+          }
+        ).code ??
+          ""
+      );
+
+    if (
+      code ===
+        "permission-denied" ||
+      code ===
+        "firestore/permission-denied"
+    ) {
+      return "Permission denied. This guardian request may no longer belong to your account, or its link details may not match.";
+    }
+
+    if (
+      code ===
+        "unavailable" ||
+      code ===
+        "firestore/unavailable"
+    ) {
+      return "Firebase is temporarily unavailable. Check your connection and try again.";
+    }
+  }
+
+  if (
+    error instanceof
+      Error &&
+    error.message
+  ) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
 function TeacherGuardianRequestsPage() {
-  const navigate = useNavigate();
+  const navigate =
+    useNavigate();
 
-  const [requests, setRequests] =
-    useState<GuardianRequestRow[]>([]);
+  const [
+    requests,
+    setRequests,
+  ] =
+    useState<
+      GuardianRequestRow[]
+    >([]);
 
-  const [activeStatus, setActiveStatus] =
-    useState<RequestStatus>("pending");
+  const [
+    activeStatus,
+    setActiveStatus,
+  ] =
+    useState<RequestStatus>(
+      "pending"
+    );
 
-  const [loading, setLoading] =
+  const [
+    loading,
+    setLoading,
+  ] =
     useState(true);
 
-  const [error, setError] =
+  const [
+    error,
+    setError,
+  ] =
     useState("");
 
-  const [processingId, setProcessingId] =
+  const [
+    processingId,
+    setProcessingId,
+  ] =
     useState("");
+
+  /*
+   * =========================
+   * LOAD REQUESTS
+   * =========================
+   */
 
   useEffect(() => {
-    let active = true;
+    let active =
+      true;
 
     let unsubscribeRequests:
       | (() => void)
       | undefined;
 
-    const loadRequests = async (
-      user: User
-    ) => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const learnersQuery =
-          query(
-            collection(
-              db,
-              "learners"
-            ),
-            where(
-              "teacherId",
-              "==",
-              user.uid
-            )
+    const loadRequests =
+      async (
+        user: User
+      ) => {
+        try {
+          setLoading(
+            true
           );
 
-        const learnersSnapshot =
-          await getDocs(
-            learnersQuery
+          setError(
+            ""
           );
 
-        const learnerNames =
-          new Map<string, string>();
+          /*
+           * Load only learners owned
+           * by the current teacher.
+           */
+          const learnersQuery =
+            query(
+              collection(
+                db,
+                "learners"
+              ),
 
-        learnersSnapshot.docs.forEach(
-          (document) => {
-            learnerNames.set(
-              document.id,
-              getDisplayName(
-                document.data()
+              where(
+                "teacherId",
+                "==",
+                user.uid
               )
             );
-          }
-        );
 
-        const requestsQuery =
-          query(
-            collection(
-              db,
-              "guardianRequests"
-            ),
-            where(
-              "teacherId",
-              "==",
-              user.uid
-            )
-          );
+          const learnersSnapshot =
+            await getDocs(
+              learnersQuery
+            );
 
-        unsubscribeRequests =
-          onSnapshot(
-            requestsQuery,
-            (snapshot) => {
-              if (!active) {
-                return;
+          const learnerNames =
+            new Map<
+              string,
+              string
+            >();
+
+          learnersSnapshot
+            .docs
+            .forEach(
+              (
+                learnerDocument
+              ) => {
+                learnerNames.set(
+                  learnerDocument.id,
+
+                  getDisplayName(
+                    learnerDocument.data()
+                  )
+                );
               }
+            );
 
-              const requestList =
-                snapshot.docs.map(
-                  (document) => {
-                    const data =
-                      document.data();
+          /*
+           * Load only requests whose
+           * teacherId belongs to the
+           * signed-in teacher.
+           */
+          const requestsQuery =
+            query(
+              collection(
+                db,
+                "guardianRequests"
+              ),
 
-                    const learnerId =
-                      data.learnerId ??
-                      "";
+              where(
+                "teacherId",
+                "==",
+                user.uid
+              )
+            );
 
-                    return {
-                      id:
-                        document.id,
+          unsubscribeRequests =
+            onSnapshot(
+              requestsQuery,
 
-                      guardianId:
-                        data.guardianId ??
-                        "",
+              (
+                snapshot
+              ) => {
+                if (
+                  !active
+                ) {
+                  return;
+                }
 
-                      guardianLabel:
-                        getGuardianLabel(
-                          data
-                        ),
+                const requestList =
+                  snapshot.docs.map(
+                    (
+                      requestDocument
+                    ): GuardianRequestRow => {
+                      const data =
+                        requestDocument.data();
 
-                      learnerId,
+                      const learnerId =
+                        typeof data.learnerId ===
+                        "string"
+                          ? data.learnerId
+                          : "";
 
-                      learnerName:
-                        learnerNames.get(
-                          learnerId
-                        ) ??
-                        learnerId ??
-                        "Unknown Learner",
+                      return {
+                        id:
+                          requestDocument.id,
 
-                      relationship:
-                        data.relationship ??
-                        "—",
+                        guardianId:
+                          typeof data.guardianId ===
+                          "string"
+                            ? data.guardianId
+                            : "",
 
-                      status:
-                        data.status ??
-                        "pending",
+                        guardianLabel:
+                          getGuardianLabel(
+                            data
+                          ),
 
-                      requestedAt:
-                        formatTimestamp(
-                          data.requestedAt ??
-                            data.createdAt
-                        ),
-                    };
-                  }
+                        learnerId,
+
+                        learnerName:
+                          learnerNames.get(
+                            learnerId
+                          ) ??
+                          learnerId ??
+                          "Unknown Learner",
+
+                        relationship:
+                          typeof data.relationship ===
+                          "string"
+                            ? data.relationship
+                            : "—",
+
+                        status:
+                          typeof data.status ===
+                          "string"
+                            ? data.status
+                            : "pending",
+
+                        requestedAt:
+                          formatTimestamp(
+                            data.requestedAt ??
+                              data.createdAt
+                          ),
+                      };
+                    }
+                  );
+
+                setRequests(
+                  requestList
                 );
 
-              setRequests(
-                requestList
-              );
+                setLoading(
+                  false
+                );
+              },
 
-              setLoading(false);
-            },
-            (snapshotError) => {
-              console.error(
-                "Guardian requests listener error:",
+              (
                 snapshotError
-              );
-
-              if (active) {
-                setError(
-                  "Unable to load guardian requests."
+              ) => {
+                console.error(
+                  "Guardian requests listener error:",
+                  snapshotError
                 );
 
-                setLoading(false);
+                if (
+                  active
+                ) {
+                  setError(
+                    getGuardianRequestErrorMessage(
+                      snapshotError,
+                      "Unable to load guardian requests."
+                    )
+                  );
+
+                  setLoading(
+                    false
+                  );
+                }
               }
-            }
-          );
-      } catch (loadError) {
-        console.error(
-          "Unable to load guardian requests:",
+            );
+        } catch (
           loadError
-        );
-
-        if (active) {
-          setError(
-            "Unable to load guardian requests."
+        ) {
+          console.error(
+            "Unable to load guardian requests:",
+            loadError
           );
 
-          setLoading(false);
+          if (
+            active
+          ) {
+            setError(
+              getGuardianRequestErrorMessage(
+                loadError,
+                "Unable to load guardian requests."
+              )
+            );
+
+            setLoading(
+              false
+            );
+          }
         }
-      }
-    };
+      };
 
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
-        (user) => {
-          if (!user) {
-            navigate("/");
+
+        (
+          user
+        ) => {
+          if (
+            !user
+          ) {
+            navigate(
+              "/"
+            );
+
             return;
           }
 
@@ -340,63 +504,92 @@ function TeacherGuardianRequestsPage() {
       );
 
     return () => {
-      active = false;
+      active =
+        false;
 
       unsubscribeAuth();
 
-      if (
-        unsubscribeRequests
-      ) {
-        unsubscribeRequests();
-      }
+      unsubscribeRequests?.();
     };
-  }, [navigate]);
+  }, [
+    navigate,
+  ]);
+
+  /*
+   * =========================
+   * FILTERING
+   * =========================
+   */
 
   const filteredRequests =
-    useMemo(() => {
-      if (
-        activeStatus ===
-        "all"
-      ) {
-        return requests;
-      }
+    useMemo(
+      () => {
+        if (
+          activeStatus ===
+          "all"
+        ) {
+          return requests;
+        }
 
-      return requests.filter(
-        (request) =>
-          request.status
-            .toLowerCase() ===
-          activeStatus
-      );
-    }, [
-      requests,
-      activeStatus,
-    ]);
+        return requests.filter(
+          (
+            request
+          ) =>
+            request.status
+              .trim()
+              .toLowerCase() ===
+            activeStatus
+        );
+      },
+      [
+        requests,
+        activeStatus,
+      ]
+    );
 
   const pendingCount =
     useMemo(
       () =>
         requests.filter(
-          (request) =>
+          (
+            request
+          ) =>
             request.status
+              .trim()
               .toLowerCase() ===
             "pending"
         ).length,
-      [requests]
+      [
+        requests,
+      ]
     );
+
+  /*
+   * =========================
+   * APPROVE REQUEST
+   * =========================
+   */
 
   const handleApprove =
     async (
-      request: GuardianRequestRow
+      request:
+        GuardianRequestRow
     ) => {
       const teacher =
         auth.currentUser;
 
-      if (!teacher) {
-        navigate("/");
+      if (
+        !teacher
+      ) {
+        navigate(
+          "/"
+        );
+
         return;
       }
 
       if (
+        !request.id ||
         !request.guardianId ||
         !request.learnerId
       ) {
@@ -412,7 +605,9 @@ function TeacherGuardianRequestsPage() {
           request.id
         );
 
-        setError("");
+        setError(
+          ""
+        );
 
         const requestReference =
           doc(
@@ -421,75 +616,341 @@ function TeacherGuardianRequestsPage() {
             request.id
           );
 
-        const linkId =
-          `${request.guardianId}_${request.learnerId}`;
+        /*
+         * Approval is atomic.
+         *
+         * The request, learner, and
+         * guardian link are verified
+         * before either approval write
+         * is committed.
+         */
+        await runTransaction(
+          db,
 
-        const linkReference =
-          doc(
-            db,
-            "guardianLinks",
-            linkId
-          );
+          async (
+            transaction
+          ) => {
+            /*
+             * =====================
+             * READ REQUEST
+             * =====================
+             */
 
-        const batch =
-          writeBatch(db);
+            const requestSnapshot =
+              await transaction.get(
+                requestReference
+              );
 
-        batch.set(
-          linkReference,
-          {
-            guardianId:
-              request.guardianId,
+            if (
+              !requestSnapshot.exists()
+            ) {
+              throw new Error(
+                "This guardian request no longer exists."
+              );
+            }
 
-            learnerId:
-              request.learnerId,
+            const requestData =
+              requestSnapshot.data();
 
-            teacherId:
-              teacher.uid,
+            const teacherId =
+              typeof requestData.teacherId ===
+              "string"
+                ? requestData.teacherId
+                : "";
 
-            status:
-              "active",
+            const guardianId =
+              typeof requestData.guardianId ===
+              "string"
+                ? requestData.guardianId
+                : "";
 
-            createdAt:
-              serverTimestamp(),
+            const learnerId =
+              typeof requestData.learnerId ===
+              "string"
+                ? requestData.learnerId
+                : "";
+
+            const requestStatus =
+              typeof requestData.status ===
+              "string"
+                ? requestData.status
+                    .trim()
+                    .toLowerCase()
+                : "";
+
+            /*
+             * =====================
+             * VERIFY REQUEST
+             * =====================
+             */
+
+            if (
+              teacherId !==
+              teacher.uid
+            ) {
+              throw new Error(
+                "You cannot approve a guardian request for another teacher."
+              );
+            }
+
+            if (
+              guardianId !==
+              request.guardianId
+            ) {
+              throw new Error(
+                "The guardian on this request has changed. Reload the page and review it again."
+              );
+            }
+
+            if (
+              learnerId !==
+              request.learnerId
+            ) {
+              throw new Error(
+                "The learner on this request has changed. Reload the page and review it again."
+              );
+            }
+
+            if (
+              requestStatus !==
+              "pending"
+            ) {
+              throw new Error(
+                "This guardian request has already been reviewed."
+              );
+            }
+
+            if (
+              !guardianId ||
+              !learnerId
+            ) {
+              throw new Error(
+                "This guardian request is missing required information."
+              );
+            }
+
+            /*
+             * =====================
+             * VERIFY LEARNER
+             * =====================
+             */
+
+            const learnerReference =
+              doc(
+                db,
+                "learners",
+                learnerId
+              );
+
+            const learnerSnapshot =
+              await transaction.get(
+                learnerReference
+              );
+
+            if (
+              !learnerSnapshot.exists()
+            ) {
+              throw new Error(
+                "The learner for this guardian request no longer exists."
+              );
+            }
+
+            const learnerData =
+              learnerSnapshot.data();
+
+            if (
+              learnerData.teacherId !==
+              teacher.uid
+            ) {
+              throw new Error(
+                "You can approve guardian access only for learners that belong to your account."
+              );
+            }
+
+            /*
+             * =====================
+             * GUARDIAN LINK
+             * =====================
+             *
+             * Required document ID:
+             *
+             * guardianId_learnerId
+             */
+
+            const linkId =
+              `${guardianId}_${learnerId}`;
+
+            const linkReference =
+              doc(
+                db,
+                "guardianLinks",
+                linkId
+              );
+
+            const linkSnapshot =
+              await transaction.get(
+                linkReference
+              );
+
+            /*
+             * If the link already exists,
+             * its identity fields must
+             * remain unchanged.
+             */
+            if (
+              linkSnapshot.exists()
+            ) {
+              const linkData =
+                linkSnapshot.data();
+
+              if (
+                linkData.teacherId !==
+                  teacher.uid ||
+                linkData.guardianId !==
+                  guardianId ||
+                linkData.learnerId !==
+                  learnerId
+              ) {
+                throw new Error(
+                  "An existing guardian link does not match this request."
+                );
+              }
+
+              /*
+               * Update only mutable link
+               * fields. Do not rewrite
+               * teacherId, guardianId,
+               * learnerId, or createdAt.
+               */
+              transaction.set(
+                linkReference,
+                {
+                  requestId:
+                    request.id,
+
+                  status:
+                    "active",
+
+                  updatedAt:
+                    serverTimestamp(),
+                },
+                {
+                  merge:
+                    true,
+                }
+              );
+            } else {
+              /*
+               * New link.
+               */
+              transaction.set(
+                linkReference,
+                {
+                  requestId:
+                    request.id,
+
+                  teacherId:
+                    teacher.uid,
+
+                  guardianId,
+
+                  learnerId,
+
+                  status:
+                    "active",
+
+                  createdAt:
+                    serverTimestamp(),
+
+                  updatedAt:
+                    serverTimestamp(),
+                }
+              );
+            }
+
+            /*
+             * =====================
+             * APPROVE REQUEST
+             * =====================
+             *
+             * This happens in the same
+             * transaction as the link.
+             *
+             * Existing invitation and
+             * learner data are otherwise
+             * left unchanged.
+             */
+            transaction.update(
+              requestReference,
+              {
+                status:
+                  "approved",
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
           }
         );
-
-        batch.update(
-          requestReference,
-          {
-            status:
-              "approved",
-
-            updatedAt:
-              serverTimestamp(),
-          }
-        );
-
-        await batch.commit();
-      } catch (approveError) {
+      } catch (
+        approveError
+      ) {
         console.error(
           "Unable to approve request:",
           approveError
         );
 
+        /*
+         * No success state is set here.
+         * The request will remain pending
+         * in the UI when the transaction
+         * fails.
+         */
         setError(
-          "Unable to approve this guardian request."
+          getGuardianRequestErrorMessage(
+            approveError,
+            "Unable to approve this guardian request."
+          )
         );
       } finally {
-        setProcessingId("");
+        setProcessingId(
+          ""
+        );
       }
     };
 
+  /*
+   * =========================
+   * REJECT REQUEST
+   * =========================
+   */
+
   const handleReject =
     async (
-      request: GuardianRequestRow
+      request:
+        GuardianRequestRow
     ) => {
+      const teacher =
+        auth.currentUser;
+
+      if (
+        !teacher
+      ) {
+        navigate(
+          "/"
+        );
+
+        return;
+      }
+
       try {
         setProcessingId(
           request.id
         );
 
-        setError("");
+        setError(
+          ""
+        );
 
         await updateDoc(
           doc(
@@ -505,19 +966,32 @@ function TeacherGuardianRequestsPage() {
               serverTimestamp(),
           }
         );
-      } catch (rejectError) {
+      } catch (
+        rejectError
+      ) {
         console.error(
           "Unable to reject request:",
           rejectError
         );
 
         setError(
-          "Unable to reject this guardian request."
+          getGuardianRequestErrorMessage(
+            rejectError,
+            "Unable to reject this guardian request."
+          )
         );
       } finally {
-        setProcessingId("");
+        setProcessingId(
+          ""
+        );
       }
     };
+
+  /*
+   * =========================
+   * UI
+   * =========================
+   */
 
   return (
     <TeacherLayout>
@@ -584,9 +1058,13 @@ function TeacherGuardianRequestsPage() {
                 "all",
               ] as RequestStatus[]
             ).map(
-              (status) => (
+              (
+                status
+              ) => (
                 <button
-                  key={status}
+                  key={
+                    status
+                  }
                   type="button"
                   className={
                     activeStatus ===
@@ -630,12 +1108,16 @@ function TeacherGuardianRequestsPage() {
           filteredRequests.length ===
             0 && (
             <div className="teacher-requests-message">
+
               No{" "}
+
               {activeStatus ===
               "all"
                 ? ""
                 : `${activeStatus} `}
+
               guardian requests found.
+
             </div>
           )}
 
@@ -647,7 +1129,9 @@ function TeacherGuardianRequestsPage() {
               <table className="teacher-requests-table">
 
                 <thead>
+
                   <tr>
+
                     <th>
                       Guardian
                     </th>
@@ -671,13 +1155,17 @@ function TeacherGuardianRequestsPage() {
                     <th>
                       Action
                     </th>
+
                   </tr>
+
                 </thead>
 
                 <tbody>
 
                   {filteredRequests.map(
-                    (request) => (
+                    (
+                      request
+                    ) => (
                       <tr
                         key={
                           request.id
@@ -709,18 +1197,23 @@ function TeacherGuardianRequestsPage() {
                         </td>
 
                         <td>
+
                           <span
-                            className={`teacher-request-status ${request.status.toLowerCase()}`}
+                            className={`teacher-request-status ${request.status
+                              .trim()
+                              .toLowerCase()}`}
                           >
                             {formatStatus(
                               request.status
                             )}
                           </span>
+
                         </td>
 
                         <td>
 
                           {request.status
+                            .trim()
                             .toLowerCase() ===
                           "pending" ? (
                             <div className="teacher-request-actions">
@@ -738,7 +1231,10 @@ function TeacherGuardianRequestsPage() {
                                   );
                                 }}
                               >
-                                Approve
+                                {processingId ===
+                                request.id
+                                  ? "Processing..."
+                                  : "Approve"}
                               </button>
 
                               <button
@@ -754,7 +1250,10 @@ function TeacherGuardianRequestsPage() {
                                   );
                                 }}
                               >
-                                Reject
+                                {processingId ===
+                                request.id
+                                  ? "Processing..."
+                                  : "Reject"}
                               </button>
 
                             </div>
