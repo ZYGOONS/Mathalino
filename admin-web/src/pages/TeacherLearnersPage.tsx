@@ -696,6 +696,18 @@ function TeacherLearnersPage() {
 
           <button
             type="button"
+            className="teacher-learners-import"
+            onClick={() =>
+              navigate(
+                "/teacher/learners/import"
+              )
+            }
+          >
+            Import CSV
+          </button>
+
+          <button
+            type="button"
             className="teacher-learners-create"
             onClick={() =>
               navigate(
@@ -917,8 +929,6 @@ function TeacherLearnersPage() {
               className="teacher-learners-grade-card"
             >
 
-              {/* GRADE HEADER */}
-
               <div className="teacher-learners-grade-header">
 
                 <div>
@@ -953,8 +963,6 @@ function TeacherLearnersPage() {
                 </div>
 
               </div>
-
-              {/* SECTIONS */}
 
               <div className="teacher-learners-sections">
 

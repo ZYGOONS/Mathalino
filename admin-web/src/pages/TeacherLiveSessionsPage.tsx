@@ -614,7 +614,24 @@ function TeacherLiveSessionsPage() {
             transaction
           ) => {
             /*
-             * Read session first.
+             * Make sure the signed-in
+             * account did not change
+             * while the modal was open.
+             */
+
+            if (
+              auth.currentUser?.uid !==
+              user.uid
+            ) {
+              throw new Error(
+                "Teacher account changed. Reopen this page."
+              );
+            }
+
+            /*
+             * =========================
+             * SESSION
+             * =========================
              */
 
             const sessionReference =
@@ -641,7 +658,10 @@ function TeacherLiveSessionsPage() {
               sessionSnapshot.data();
 
             if (
-              sessionData.teacherId !==
+              String(
+                sessionData.teacherId ??
+                  ""
+              ) !==
               user.uid
             ) {
               throw new Error(
@@ -649,19 +669,45 @@ function TeacherLiveSessionsPage() {
               );
             }
 
+            /*
+             * Only an ACTIVE session can
+             * be cancelled.
+             *
+             * Do not treat an already
+             * cancelled/completed session
+             * as a successful cancellation.
+             */
+
             if (
-              sessionData.status !==
-                "active" &&
-              sessionData.status !==
-                "cancelled"
+              String(
+                sessionData.status ??
+                  ""
+              ) !==
+              "active"
             ) {
               throw new Error(
-                "Session has already ended."
+                "This session has already ended and cannot be cancelled again."
               );
             }
 
             const boardId =
-              sessionData.boardId;
+              String(
+                sessionData.boardId ??
+                  ""
+              );
+
+            const learnerId =
+              String(
+                sessionData.learnerId ??
+                  ""
+              );
+
+            const assignmentId =
+              typeof sessionData.assignmentId ===
+                "string" &&
+              sessionData.assignmentId.trim()
+                ? sessionData.assignmentId
+                : null;
 
             if (
               !boardId
@@ -671,8 +717,27 @@ function TeacherLiveSessionsPage() {
               );
             }
 
+            if (
+              !learnerId
+            ) {
+              throw new Error(
+                "Session learner is missing."
+              );
+            }
+
             /*
-             * Read board before writing.
+             * =========================
+             * RELATED RECORDS
+             * =========================
+             *
+             * Read everything before
+             * writing anything.
+             *
+             * If Android / Smart Board
+             * changes one of these records
+             * at the same time, Firestore
+             * retries the transaction with
+             * fresh values.
              */
 
             const boardReference =
@@ -682,18 +747,12 @@ function TeacherLiveSessionsPage() {
                 boardId
               );
 
-            const boardSnapshot =
-              await transaction.get(
-                boardReference
+            const learnerReference =
+              doc(
+                db,
+                "learners",
+                learnerId
               );
-
-            /*
-             * Read assignment before
-             * doing any writes.
-             */
-
-            const assignmentId =
-              sessionData.assignmentId;
 
             const assignmentReference =
               assignmentId
@@ -704,6 +763,16 @@ function TeacherLiveSessionsPage() {
                   )
                 : null;
 
+            const boardSnapshot =
+              await transaction.get(
+                boardReference
+              );
+
+            const learnerSnapshot =
+              await transaction.get(
+                learnerReference
+              );
+
             const assignmentSnapshot =
               assignmentReference
                 ? await transaction.get(
@@ -712,15 +781,28 @@ function TeacherLiveSessionsPage() {
                 : null;
 
             /*
-             * Same ownership protection
-             * as Android.
+             * =========================
+             * BOARD OWNERSHIP
+             * =========================
              */
 
             if (
-              boardSnapshot.exists() &&
-              boardSnapshot.data()
-                .teacherId !==
-                user.uid
+              !boardSnapshot.exists()
+            ) {
+              throw new Error(
+                "The Smart Board for this session no longer exists."
+              );
+            }
+
+            const boardData =
+              boardSnapshot.data();
+
+            if (
+              String(
+                boardData.teacherId ??
+                  ""
+              ) !==
+              user.uid
             ) {
               throw new Error(
                 "Board ownership has changed."
@@ -728,33 +810,205 @@ function TeacherLiveSessionsPage() {
             }
 
             /*
-             * Return unfinished assignment
-             * from in_progress -> assigned.
+             * =========================
+             * LEARNER OWNERSHIP
+             * =========================
+             */
+
+            if (
+              !learnerSnapshot.exists()
+            ) {
+              throw new Error(
+                "The learner for this session no longer exists."
+              );
+            }
+
+            const learnerData =
+              learnerSnapshot.data();
+
+            if (
+              String(
+                learnerData.teacherId ??
+                  ""
+              ) !==
+              user.uid
+            ) {
+              throw new Error(
+                "Learner ownership has changed."
+              );
+            }
+
+            /*
+             * =========================
+             * ASSIGNMENT RELATIONSHIP
+             * =========================
+             */
+
+            if (
+              assignmentReference
+            ) {
+              if (
+                !assignmentSnapshot?.exists()
+              ) {
+                throw new Error(
+                  "The assignment for this session no longer exists."
+                );
+              }
+
+              const assignmentData =
+                assignmentSnapshot.data();
+
+              if (
+                String(
+                  assignmentData.teacherId ??
+                    ""
+                ) !==
+                user.uid
+              ) {
+                throw new Error(
+                  "Assignment ownership has changed."
+                );
+              }
+
+              if (
+                String(
+                  assignmentData.learnerId ??
+                    ""
+                ) !==
+                learnerId
+              ) {
+                throw new Error(
+                  "Assignment learner does not match this session."
+                );
+              }
+
+              /*
+               * When the session has an
+               * activity ID, make sure
+               * the assignment still points
+               * to the same activity.
+               */
+
+              if (
+                sessionData.activityId &&
+                String(
+                  assignmentData.activityId ??
+                    ""
+                ) !==
+                  String(
+                    sessionData.activityId
+                  )
+              ) {
+                throw new Error(
+                  "Assignment activity does not match this session."
+                );
+              }
+            }
+
+            /*
+             * =========================
+             * ASSIGNMENT RELEASE
+             * =========================
              *
-             * This allows the learner to
-             * tap their RFID card again.
+             * Only release the assignment
+             * if it STILL points to this
+             * exact session.
+             *
+             * Example:
+             *
+             * old session = SESSION-A
+             * new session = SESSION-B
+             *
+             * A stale cancellation for A
+             * must never detach B.
              */
 
             if (
               assignmentReference &&
-              assignmentSnapshot?.exists() &&
-              assignmentSnapshot.data()
-                .teacherId ===
-                user.uid &&
-              assignmentSnapshot.data()
-                .currentSessionId ===
-                sessionId &&
-              assignmentSnapshot.data()
-                .status ===
-                "in_progress"
+              assignmentSnapshot?.exists()
+            ) {
+              const assignmentData =
+                assignmentSnapshot.data();
+
+              if (
+                String(
+                  assignmentData.currentSessionId ??
+                    ""
+                ) ===
+                sessionId
+              ) {
+                /*
+                 * An unfinished activity can
+                 * be started again after the
+                 * live session is cancelled.
+                 */
+
+                if (
+                  String(
+                    assignmentData.status ??
+                      ""
+                  ) ===
+                  "in_progress"
+                ) {
+                  transaction.update(
+                    assignmentReference,
+                    {
+                      status:
+                        "assigned",
+
+                      currentSessionId:
+                        null,
+
+                      updatedAt:
+                        serverTimestamp(),
+                    }
+                  );
+                } else {
+                  /*
+                   * If another supported
+                   * assignment status still
+                   * holds this session lock,
+                   * clear only the lock.
+                   */
+
+                  transaction.update(
+                    assignmentReference,
+                    {
+                      currentSessionId:
+                        null,
+
+                      updatedAt:
+                        serverTimestamp(),
+                    }
+                  );
+                }
+              }
+            }
+
+            /*
+             * =========================
+             * LEARNER RELEASE
+             * =========================
+             *
+             * Clear activeSessionId ONLY
+             * when the learner still points
+             * to this exact session.
+             *
+             * Never clear a newer Android
+             * or Smart Board session.
+             */
+
+            if (
+              String(
+                learnerData.activeSessionId ??
+                  ""
+              ) ===
+              sessionId
             ) {
               transaction.update(
-                assignmentReference,
+                learnerReference,
                 {
-                  status:
-                    "assigned",
-
-                  currentSessionId:
+                  activeSessionId:
                     null,
 
                   updatedAt:
@@ -764,41 +1018,48 @@ function TeacherLiveSessionsPage() {
             }
 
             /*
-             * Cancel active session.
+             * =========================
+             * CANCEL SESSION
+             * =========================
              */
 
-            if (
-              sessionData.status ===
-              "active"
-            ) {
-              transaction.update(
-                sessionReference,
-                {
-                  status:
-                    "cancelled",
+            transaction.update(
+              sessionReference,
+              {
+                status:
+                  "cancelled",
 
-                  endedAt:
-                    serverTimestamp(),
+                endedAt:
+                  serverTimestamp(),
 
-                  updatedAt:
-                    serverTimestamp(),
-                }
-              );
-            }
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
 
             /*
-             * Release board only if
-             * it still owns THIS session.
+             * =========================
+             * BOARD RELEASE
+             * =========================
              *
-             * This prevents an old retry
-             * from releasing a newer session.
+             * Release the board only when
+             * board.currentSessionId still
+             * points to THIS exact session.
+             *
+             * Cancelling SAB-01 therefore
+             * cannot affect SAB-02.
+             *
+             * A stale cancellation also
+             * cannot release a newer session
+             * on this same board.
              */
 
             if (
-              boardSnapshot.exists() &&
-              boardSnapshot.data()
-                .currentSessionId ===
-                sessionId
+              String(
+                boardData.currentSessionId ??
+                  ""
+              ) ===
+              sessionId
             ) {
               transaction.update(
                 boardReference,
@@ -808,6 +1069,9 @@ function TeacherLiveSessionsPage() {
 
                   currentSessionId:
                     null,
+
+                  updatedAt:
+                    serverTimestamp(),
                 }
               );
             }

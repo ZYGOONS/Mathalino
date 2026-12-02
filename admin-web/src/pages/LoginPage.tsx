@@ -806,10 +806,34 @@ function LoginPage() {
       }
 
       if (
-        newPassword.length < 6
+        newPassword.length < 8
       ) {
         setRegistrationError(
-          "Password must contain at least 6 characters."
+          "Password must contain at least 8 characters."
+        );
+
+        return;
+      }
+
+      if (
+        !/[A-Za-z]/.test(
+          newPassword
+        )
+      ) {
+        setRegistrationError(
+          "Password must contain at least one letter."
+        );
+
+        return;
+      }
+
+      if (
+        !/[0-9]/.test(
+          newPassword
+        )
+      ) {
+        setRegistrationError(
+          "Password must contain at least one number."
         );
 
         return;
@@ -983,7 +1007,7 @@ function LoginPage() {
           "auth/weak-password"
         ) {
           setRegistrationError(
-            "Choose a stronger password with at least 6 characters."
+            "Use at least 8 characters with at least one letter and one number."
           );
         } else if (
           code ===
@@ -1905,7 +1929,7 @@ function LoginPage() {
                                   : "password"
                               }
                               autoComplete="new-password"
-                              placeholder="Minimum 6 characters"
+                              placeholder="8+ characters, letter + number"
                               value={
                                 registrationPassword
                               }

@@ -112,6 +112,534 @@
 }
 
 /* =========================
+   MY CLASS
+   ========================= */
+
+.teacher-dashboard-class-card {
+  position: relative;
+
+  overflow: hidden;
+
+  margin-bottom: 18px;
+
+  padding: 23px;
+
+  border: 1px solid #087f75;
+  border-radius: 18px;
+
+  background:
+    linear-gradient(
+      135deg,
+      #007d72 0%,
+      #019489 100%
+    );
+
+  color: #ffffff;
+}
+
+.teacher-dashboard-class-card::after {
+  content: "";
+
+  position: absolute;
+
+  width: 330px;
+  height: 330px;
+
+  top: -190px;
+  right: -90px;
+
+  border: 1px solid rgba(
+    255,
+    255,
+    255,
+    0.08
+  );
+
+  border-radius: 50%;
+
+  pointer-events: none;
+}
+
+.teacher-dashboard-class-card > * {
+  position: relative;
+
+  z-index: 1;
+}
+
+.teacher-dashboard-class-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+
+  gap: 24px;
+
+  margin-bottom: 18px;
+}
+
+.teacher-dashboard-class-eyebrow {
+  display: block;
+
+  margin-bottom: 5px;
+
+  color: #ccece7;
+
+  font-size: 8px;
+  font-weight: 800;
+
+  letter-spacing: 1.3px;
+}
+
+.teacher-dashboard-class-top h3 {
+  margin: 0;
+
+  color: #ffffff;
+
+  font-size: 19px;
+}
+
+.teacher-dashboard-class-top p {
+  margin: 6px 0 0;
+
+  max-width: 540px;
+
+  color: #d9f1ed;
+
+  font-size: 10px;
+
+  line-height: 1.55;
+}
+
+/* =========================
+   SCHOOL YEAR
+   ========================= */
+
+.teacher-dashboard-year-field {
+  width: 205px;
+
+  flex: 0 0 auto;
+
+  box-sizing: border-box;
+
+  padding:
+    9px
+    11px
+    10px;
+
+  border: 1px solid rgba(
+    255,
+    255,
+    255,
+    0.26
+  );
+
+  border-radius: 13px;
+
+  background: rgba(
+    255,
+    255,
+    255,
+    0.10
+  );
+
+  backdrop-filter:
+    blur(
+      4px
+    );
+
+  -webkit-backdrop-filter:
+    blur(
+      4px
+    );
+
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.teacher-dashboard-year-field:hover {
+  border-color: rgba(
+    255,
+    255,
+    255,
+    0.42
+  );
+
+  background: rgba(
+    255,
+    255,
+    255,
+    0.14
+  );
+}
+
+.teacher-dashboard-year-field label {
+  display: block;
+
+  margin-bottom: 4px;
+
+  color: #d7f1ed;
+
+  font-size: 7px;
+  font-weight: 800;
+
+  letter-spacing: 1.2px;
+}
+
+.teacher-dashboard-year-field select {
+  width: 100%;
+  height: 25px;
+
+  box-sizing: border-box;
+
+  padding:
+    0
+    27px
+    0
+    0;
+
+  border: none;
+
+  outline: none;
+
+  appearance: none;
+  -webkit-appearance: none;
+
+  background-color: transparent;
+
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  background-repeat:
+    no-repeat;
+
+  background-position:
+    right 1px center;
+
+  color: #ffffff;
+
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+
+  cursor: pointer;
+}
+
+.teacher-dashboard-year-field select:focus {
+  outline: none;
+}
+
+.teacher-dashboard-year-field select:disabled {
+  opacity: 0.72;
+
+  cursor: not-allowed;
+}
+
+.teacher-dashboard-year-field select option {
+  background: #ffffff;
+
+  color: #153844;
+}
+
+/* =========================
+   CLASS STATS
+   ========================= */
+
+.teacher-dashboard-class-stats {
+  display: grid;
+
+  grid-template-columns:
+    repeat(
+      3,
+      minmax(
+        0,
+        1fr
+      )
+    );
+
+  gap: 10px;
+}
+
+.teacher-dashboard-class-stat {
+  min-width: 0;
+
+  padding: 15px;
+
+  border: 1px solid rgba(
+    255,
+    255,
+    255,
+    0.25
+  );
+
+  border-radius: 13px;
+
+  background: rgba(
+    255,
+    255,
+    255,
+    0.11
+  );
+
+  color: #ffffff;
+
+  font: inherit;
+
+  text-align: left;
+
+  cursor: pointer;
+
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.teacher-dashboard-class-stat:hover:not(:disabled) {
+  border-color: rgba(
+    255,
+    255,
+    255,
+    0.4
+  );
+
+  background: rgba(
+    255,
+    255,
+    255,
+    0.17
+  );
+
+  transform:
+    translateY(
+      -1px
+    );
+}
+
+.teacher-dashboard-class-stat:disabled {
+  cursor: default;
+}
+
+.teacher-dashboard-class-stat > span {
+  display: block;
+
+  margin-bottom: 8px;
+
+  color: #d4efeb;
+
+  font-size: 8px;
+  font-weight: 800;
+
+  letter-spacing: 1px;
+}
+
+.teacher-dashboard-class-stat > strong {
+  display: block;
+
+  color: #ffffff;
+
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.teacher-dashboard-class-stat > p {
+  margin: 4px 0 0;
+
+  color: #d5eeea;
+
+  font-size: 9px;
+}
+
+.teacher-dashboard-class-note {
+  margin-top: 12px;
+
+  padding:
+    10px
+    12px;
+
+  border: 1px solid rgba(
+    255,
+    255,
+    255,
+    0.25
+  );
+
+  border-radius: 10px;
+
+  background: rgba(
+    0,
+    0,
+    0,
+    0.07
+  );
+
+  color: #e2f5f2;
+
+  font-size: 9px;
+
+  line-height: 1.5;
+}
+
+/* =========================
+   PENDING RECOMMENDATIONS
+   ========================= */
+
+.teacher-dashboard-recommendations {
+  margin-top: 14px;
+
+  padding-top: 14px;
+
+  border-top: 1px solid rgba(
+    255,
+    255,
+    255,
+    0.2
+  );
+}
+
+.teacher-dashboard-recommendations-label {
+  display: block;
+
+  margin-bottom: 8px;
+
+  color: #d5efeb;
+
+  font-size: 8px;
+  font-weight: 800;
+
+  letter-spacing: 1px;
+}
+
+.teacher-dashboard-recommendation-list {
+  display: grid;
+
+  grid-template-columns:
+    repeat(
+      3,
+      minmax(
+        0,
+        1fr
+      )
+    );
+
+  gap: 8px;
+}
+
+.teacher-dashboard-recommendation-list button {
+  width: 100%;
+
+  display: grid;
+
+  grid-template-columns:
+    minmax(
+      0,
+      1fr
+    )
+    auto;
+
+  align-items: center;
+
+  gap: 10px;
+
+  padding:
+    10px
+    11px;
+
+  border: 1px solid rgba(
+    255,
+    255,
+    255,
+    0.25
+  );
+
+  border-radius: 11px;
+
+  background: rgba(
+    255,
+    255,
+    255,
+    0.11
+  );
+
+  color: #ffffff;
+
+  font: inherit;
+
+  text-align: left;
+
+  cursor: pointer;
+
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.teacher-dashboard-recommendation-list button:hover {
+  border-color: rgba(
+    255,
+    255,
+    255,
+    0.4
+  );
+
+  background: rgba(
+    255,
+    255,
+    255,
+    0.18
+  );
+}
+
+.teacher-dashboard-recommendation-list button > div {
+  min-width: 0;
+}
+
+.teacher-dashboard-recommendation-list strong {
+  display: block;
+
+  overflow: hidden;
+
+  color: #ffffff;
+
+  font-size: 9px;
+
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.teacher-dashboard-recommendation-list span {
+  display: block;
+
+  margin-top: 3px;
+
+  color: #d3eeea;
+
+  font-size: 8px;
+}
+
+.teacher-dashboard-recommendation-list svg {
+  width: 14px;
+  height: 14px;
+
+  fill: none;
+
+  stroke: #ffffff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.teacher-dashboard-recommendations-more {
+  margin:
+    8px
+    0
+    0;
+
+  color: #d7efec;
+
+  font-size: 8px;
+}
+
+/* =========================
    OVERVIEW
    ========================= */
 
@@ -226,7 +754,7 @@
 }
 
 /* =========================
-   LEARNER MANAGEMENT
+   LEARNERS
    ========================= */
 
 .teacher-dashboard-learner-count {
@@ -407,7 +935,7 @@
 }
 
 /* =========================
-   TEACHING TOOLS
+   TOOLS
    ========================= */
 
 .teacher-dashboard-tools-grid {
@@ -584,6 +1112,10 @@
         )
       );
   }
+
+  .teacher-dashboard-recommendation-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 750px) {
@@ -595,6 +1127,18 @@
 
   .teacher-dashboard-profile {
     padding-left: 0;
+  }
+
+  .teacher-dashboard-class-top {
+    flex-direction: column;
+  }
+
+  .teacher-dashboard-year-field {
+    width: 100%;
+  }
+
+  .teacher-dashboard-class-stats {
+    grid-template-columns: 1fr;
   }
 
   .teacher-dashboard-learner-actions {
@@ -611,6 +1155,7 @@
     grid-template-columns: 1fr;
   }
 
+  .teacher-dashboard-class-card,
   .teacher-dashboard-section {
     padding: 18px;
   }

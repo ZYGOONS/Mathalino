@@ -14,26 +14,200 @@ import {
 } from "firebase/auth";
 
 import {
+  collection,
+  doc,
+  runTransaction,
+  serverTimestamp,
+} from "firebase/firestore";
+
+import {
   auth,
+  db,
 } from "../firebase/firebase";
 
 import TeacherLayout from "../components/TeacherLayout";
 
 import {
-  createTeacherSection,
+  cleanSectionName,
+  normalizeGrade,
+  sectionKey,
   subscribeTeacherSections,
+  validSchoolYear,
+  type SupportedGrade,
   type TeacherSection,
 } from "../services/teacherSections";
 
 import {
-  importSelectedLearners,
   parseLearnerCsv,
-  uniqueMissingSections,
   type CsvImportResult,
   type CsvPreviewRow,
 } from "../services/teacherCsvImport";
 
 import "./TeacherImportLearnersPage.css";
+
+const MAX_CSV_BYTES =
+  256 * 1024;
+
+const MAX_CSV_LEARNERS =
+  200;
+
+interface RegistrySection {
+  grade: SupportedGrade;
+  name: string;
+  schoolYear: string;
+  key: string;
+}
+
+function activeRegistrySections(
+  value: unknown
+): RegistrySection[] {
+  if (
+    !Array.isArray(
+      value
+    )
+  ) {
+    return [];
+  }
+
+  return value
+    .map(
+      (
+        raw
+      ): RegistrySection | null => {
+        if (
+          !raw ||
+          typeof raw !==
+            "object"
+        ) {
+          return null;
+        }
+
+        const data =
+          raw as Record<
+            string,
+            unknown
+          >;
+
+        if (
+          data.archived ===
+          true
+        ) {
+          return null;
+        }
+
+        const grade =
+          normalizeGrade(
+            data.grade
+          );
+
+        const name =
+          cleanSectionName(
+            String(
+              data.name ??
+                ""
+            )
+          );
+
+        const schoolYear =
+          String(
+            data.schoolYear ??
+              ""
+          ).trim();
+
+        if (
+          !grade ||
+          !name
+        ) {
+          return null;
+        }
+
+        return {
+          grade,
+
+          name,
+
+          schoolYear,
+
+          key:
+            sectionKey(
+              grade,
+              name
+            ),
+        };
+      }
+    )
+    .filter(
+      (
+        section
+      ): section is RegistrySection =>
+        section !==
+        null
+    );
+}
+
+function findMatchingSection(
+  row: CsvPreviewRow,
+  availableSections:
+    TeacherSection[]
+): TeacherSection | null {
+  const grade =
+    normalizeGrade(
+      row.grade
+    );
+
+  if (
+    !grade ||
+    !row.section.trim()
+  ) {
+    return null;
+  }
+
+  const key =
+    sectionKey(
+      grade,
+      row.section
+    );
+
+  return (
+    availableSections.find(
+      (
+        section
+      ) =>
+        !section.archived &&
+        section.key ===
+          key
+    ) ??
+    null
+  );
+}
+
+function sectionValidationMessage(
+  row: CsvPreviewRow,
+  availableSections:
+    TeacherSection[]
+): string | null {
+  const section =
+    findMatchingSection(
+      row,
+      availableSections
+    );
+
+  if (
+    !section
+  ) {
+    return "Section is not registered. Create it in Manage Sections first.";
+  }
+
+  if (
+    !validSchoolYear(
+      section.schoolYear
+    )
+  ) {
+    return "Section school year is not set. Update it in Manage Sections before importing.";
+  }
+
+  return null;
+}
 
 function TeacherImportLearnersPage() {
   const navigate =
@@ -57,6 +231,12 @@ function TeacherImportLearnersPage() {
     useState<
       TeacherSection[]
     >([]);
+
+  const [
+    sectionsReady,
+    setSectionsReady,
+  ] =
+    useState(false);
 
   const [
     fileName,
@@ -117,7 +297,9 @@ function TeacherImportLearnersPage() {
         (
           user
         ) => {
-          if (!user) {
+          if (
+            !user
+          ) {
             navigate(
               "/"
             );
@@ -127,6 +309,10 @@ function TeacherImportLearnersPage() {
 
           setTeacherId(
             user.uid
+          );
+
+          setSectionsReady(
+            false
           );
 
           unsubscribeSections =
@@ -139,6 +325,10 @@ function TeacherImportLearnersPage() {
                 setSections(
                   nextSections
                 );
+
+                setSectionsReady(
+                  true
+                );
               },
 
               (
@@ -147,6 +337,14 @@ function TeacherImportLearnersPage() {
                 console.error(
                   "Could not load sections:",
                   sectionError
+                );
+
+                setSectionsReady(
+                  false
+                );
+
+                setError(
+                  "Could not load your registered sections."
                 );
               }
             );
@@ -250,6 +448,16 @@ function TeacherImportLearnersPage() {
         return;
       }
 
+      if (
+        !sectionsReady
+      ) {
+        setError(
+          "Wait for your registered sections to finish loading."
+        );
+
+        return;
+      }
+
       const lowerName =
         file.name
           .toLowerCase();
@@ -261,6 +469,17 @@ function TeacherImportLearnersPage() {
       ) {
         setError(
           "Please select a CSV file."
+        );
+
+        return;
+      }
+
+      if (
+        file.size >
+        MAX_CSV_BYTES
+      ) {
+        setError(
+          "CSV file must be 256 KiB or smaller."
         );
 
         return;
@@ -288,12 +507,70 @@ function TeacherImportLearnersPage() {
             text
           );
 
+        if (
+          preview.length >
+          MAX_CSV_LEARNERS
+        ) {
+          throw new Error(
+            "A maximum of 200 learners can be imported at a time."
+          );
+        }
+
+        /*
+         * The CSV itself does not contain
+         * schoolYear.
+         *
+         * Each valid row must match an
+         * existing ACTIVE section.
+         *
+         * The school year comes from that
+         * registered section.
+         */
+        const validatedPreview =
+          preview.map(
+            (
+              row
+            ) => {
+              if (
+                row.errors.length >
+                  0 ||
+                row.duplicateReason
+              ) {
+                return row;
+              }
+
+              const sectionError =
+                sectionValidationMessage(
+                  row,
+                  sections
+                );
+
+              if (
+                !sectionError
+              ) {
+                return row;
+              }
+
+              return {
+                ...row,
+
+                selected:
+                  false,
+
+                errors: [
+                  ...row.errors,
+                  sectionError,
+                ],
+              };
+            }
+          );
+
         setFileName(
           file.name
         );
 
         setRows(
-          preview
+          validatedPreview
         );
       } catch (
         fileError
@@ -343,7 +620,7 @@ function TeacherImportLearnersPage() {
           ) => {
             if (
               row.rowNumber !==
-              rowNumber ||
+                rowNumber ||
               row.errors.length >
                 0 ||
               row.duplicateReason
@@ -418,6 +695,21 @@ function TeacherImportLearnersPage() {
         return;
       }
 
+      const user =
+        auth.currentUser;
+
+      if (
+        !user ||
+        user.uid !==
+          teacherId
+      ) {
+        navigate(
+          "/"
+        );
+
+        return;
+      }
+
       const selectedRows =
         rows.filter(
           (
@@ -429,38 +721,32 @@ function TeacherImportLearnersPage() {
             !row.duplicateReason
         );
 
-      const missingSections =
-        uniqueMissingSections(
-          selectedRows,
-          sections
+      /*
+       * Check the current local section list
+       * before starting the transaction.
+       */
+      const invalidSectionRows =
+        selectedRows.filter(
+          (
+            row
+          ) =>
+            Boolean(
+              sectionValidationMessage(
+                row,
+                sections
+              )
+            )
         );
 
       if (
-        missingSections.length >
+        invalidSectionRows.length >
         0
       ) {
-        const description =
-          missingSections
-            .map(
-              (
-                section
-              ) =>
-                `Grade ${section.grade} - ${section.name}`
-            )
-            .join(
-              "\n"
-            );
+        setError(
+          "One or more selected learners no longer match an active registered section with a valid school year. Reopen the CSV after updating Manage Sections."
+        );
 
-        const confirmed =
-          window.confirm(
-            `The following sections do not exist yet:\n\n${description}\n\nCreate these sections and continue importing?`
-          );
-
-        if (
-          !confirmed
-        ) {
-          return;
-        }
+        return;
       }
 
       try {
@@ -477,78 +763,305 @@ function TeacherImportLearnersPage() {
         );
 
         /*
-         * Create only the missing
-         * sections approved above.
+         * Create the learner document IDs
+         * before the transaction.
+         *
+         * If Firestore retries the
+         * transaction, the same IDs are reused.
          */
-        for (
-          const section of
-          missingSections
-        ) {
-          try {
-            await createTeacherSection(
-              teacherId,
-              section.grade,
-              section.name
-            );
-          } catch (
-            sectionError
-          ) {
-            const message =
-              sectionError instanceof
-              Error
-                ? sectionError.message
-                : "";
+        const preparedRows =
+          selectedRows.map(
+            (
+              row
+            ) => ({
+              row,
+
+              reference:
+                doc(
+                  collection(
+                    db,
+                    "learners"
+                  )
+                ),
+            })
+          );
+
+        const registryReference =
+          doc(
+            db,
+            "teacherSections",
+            teacherId
+          );
+
+        await runTransaction(
+          db,
+          async (
+            transaction
+          ) => {
+            if (
+              auth.currentUser?.uid !==
+              teacherId
+            ) {
+              throw new Error(
+                "Account changed. Reopen this page."
+              );
+            }
 
             /*
-             * If it appeared between
-             * preview and import,
-             * continue safely.
+             * Re-read the real section
+             * registry inside the transaction.
+             *
+             * This prevents an old CSV preview
+             * from targeting a section that
+             * was renamed, archived or replaced.
              */
+            const registrySnapshot =
+              await transaction.get(
+                registryReference
+              );
+
             if (
-              !message.includes(
-                "already has a section"
-              )
+              !registrySnapshot.exists()
             ) {
-              throw sectionError;
+              throw new Error(
+                "Load your sections before importing."
+              );
+            }
+
+            const registryData =
+              registrySnapshot.data();
+
+            const currentSections =
+              activeRegistrySections(
+                registryData.sections
+              );
+
+            const revision =
+              Number(
+                registryData.revision ??
+                  0
+              );
+
+            if (
+              !Number.isInteger(
+                revision
+              ) ||
+              revision <
+                0
+            ) {
+              throw new Error(
+                "Section registry is invalid. Reopen Manage Sections."
+              );
+            }
+
+            const canonicalRows =
+              preparedRows.map(
+                (
+                  prepared
+                ) => {
+                  const {
+                    row,
+                  } =
+                    prepared;
+
+                  const grade =
+                    normalizeGrade(
+                      row.grade
+                    );
+
+                  if (
+                    !grade
+                  ) {
+                    throw new Error(
+                      `CSV row ${row.rowNumber}: Only Grade 1 and Grade 2 can be imported.`
+                    );
+                  }
+
+                  const key =
+                    sectionKey(
+                      grade,
+                      row.section
+                    );
+
+                  const section =
+                    currentSections.find(
+                      (
+                        candidate
+                      ) =>
+                        candidate.key ===
+                        key
+                    );
+
+                  if (
+                    !section
+                  ) {
+                    throw new Error(
+                      `CSV row ${row.rowNumber}: Section changed. Review Manage Sections and import again.`
+                    );
+                  }
+
+                  if (
+                    !validSchoolYear(
+                      section.schoolYear
+                    )
+                  ) {
+                    throw new Error(
+                      `CSV row ${row.rowNumber}: Choose a school year for this section in Manage Sections before importing.`
+                    );
+                  }
+
+                  return {
+                    ...prepared,
+
+                    section,
+                  };
+                }
+              );
+
+            /*
+             * Match Android's shared-registry
+             * concurrency behavior.
+             *
+             * Importing learners advances the
+             * section registry revision.
+             */
+            transaction.update(
+              registryReference,
+              {
+                revision:
+                  revision +
+                  1,
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
+
+            for (
+              const prepared
+              of canonicalRows
+            ) {
+              const {
+                row,
+                reference,
+                section,
+              } =
+                prepared;
+
+              const age =
+                Number(
+                  row.age
+                );
+
+              if (
+                !Number.isInteger(
+                  age
+                ) ||
+                age <
+                  3 ||
+                age >
+                  25
+              ) {
+                throw new Error(
+                  `CSV row ${row.rowNumber}: Enter a valid age from 3 to 25.`
+                );
+              }
+
+              transaction.set(
+                reference,
+                {
+                  teacherId,
+
+                  firstName:
+                    row.firstName.trim(),
+
+                  lastName:
+                    row.lastName.trim(),
+
+                  /*
+                   * Use the canonical registered
+                   * section values, not the raw
+                   * CSV spelling.
+                   */
+                  grade:
+                    section.grade,
+
+                  section:
+                    section.name,
+
+                  schoolYear:
+                    section.schoolYear,
+
+                  age,
+
+                  status:
+                    "active",
+
+                  rfidUid:
+                    null,
+
+                  guardianIds:
+                    [],
+
+                  activeAssignmentId:
+                    null,
+
+                  activeSessionId:
+                    null,
+
+                  sectionArchiveId:
+                    null,
+
+                  preArchiveStatus:
+                    null,
+
+                  createdAt:
+                    serverTimestamp(),
+
+                  updatedAt:
+                    serverTimestamp(),
+                }
+              );
             }
           }
-        }
+        );
 
-        const importResult =
-          await importSelectedLearners(
-            teacherId,
-            rows
-          );
+        const importResult:
+          CsvImportResult =
+          {
+            imported:
+              selectedRows.length,
+
+            skipped:
+              rows.length -
+              selectedRows.length,
+
+            failed:
+              0,
+
+            failedRows:
+              [],
+          };
 
         setResult(
           importResult
         );
 
-        /*
-         * Mark successfully handled
-         * selected rows as no longer
-         * selected.
-         */
-        if (
-          importResult.failed ===
-          0
-        ) {
-          setRows(
-            (
-              currentRows
-            ) =>
-              currentRows.map(
-                (
-                  row
-                ) => ({
-                  ...row,
+        setRows(
+          (
+            currentRows
+          ) =>
+            currentRows.map(
+              (
+                row
+              ) => ({
+                ...row,
 
-                  selected:
-                    false,
-                })
-              )
-          );
-        }
+                selected:
+                  false,
+              })
+            )
+        );
       } catch (
         importError
       ) {
@@ -762,17 +1275,20 @@ function TeacherImportLearnersPage() {
           className="teacher-import-select-file"
           disabled={
             loading ||
-            importing
+            importing ||
+            !sectionsReady
           }
           onClick={() =>
             fileInputReference.current?.click()
           }
         >
-          {loading
-            ? "Reading CSV..."
-            : fileName
-              ? "Choose Another CSV"
-              : "Choose CSV"}
+          {!sectionsReady
+            ? "Loading Sections..."
+            : loading
+              ? "Reading CSV..."
+              : fileName
+                ? "Choose Another CSV"
+                : "Choose CSV"}
         </button>
 
         {fileName && (
@@ -826,7 +1342,7 @@ function TeacherImportLearnersPage() {
         </div>
 
         <p>
-          Grade must be Grade 1 or Grade 2. RFID cards can be linked after import.
+          Grade must be Grade 1 or Grade 2 and must match an active registered section. School year is taken from Manage Sections. RFID cards can be linked after import.
         </p>
 
       </section>
@@ -926,7 +1442,7 @@ function TeacherImportLearnersPage() {
                 </h3>
 
                 <p>
-                  Invalid and duplicate rows are not selected for import.
+                  Invalid, duplicate, and unregistered-section rows are not selected for import.
                 </p>
 
               </div>
@@ -1010,6 +1526,15 @@ function TeacherImportLearnersPage() {
                           row.duplicateReason
                         );
 
+                      const matchingSection =
+                        !invalid &&
+                        !duplicate
+                          ? findMatchingSection(
+                              row,
+                              sections
+                            )
+                          : null;
+
                       return (
                         <tr
                           key={
@@ -1079,10 +1604,38 @@ function TeacherImportLearnersPage() {
                           </td>
 
                           <td>
-                            {
-                              row.section ||
-                              "—"
-                            }
+
+                            <strong>
+                              {
+                                row.section ||
+                                "—"
+                              }
+                            </strong>
+
+                            {!invalid &&
+                              !duplicate &&
+                              matchingSection && (
+                              <span
+                                style={{
+                                  display:
+                                    "block",
+
+                                  marginTop:
+                                    "3px",
+
+                                  color:
+                                    "#71838b",
+
+                                  fontSize:
+                                    "9px",
+                                }}
+                              >
+                                {
+                                  matchingSection.schoolYear
+                                }
+                              </span>
+                            )}
+
                           </td>
 
                           <td>

@@ -52,6 +52,14 @@ interface RecommendationDraft {
 
   topic: string;
 
+  /*
+   * Kept as masteryPercent for compatibility
+   * with existing Firestore records/UI.
+   *
+   * For recommendations this value is the
+   * CURRENT-DIFFICULTY recommendation score,
+   * not the topic-wide percentage.
+   */
   masteryPercent: number;
   masteryLevel: string;
 
@@ -213,7 +221,9 @@ function validCompletedResult(
   totalQuestions: number
 ): boolean {
   return (
-    assignmentId.trim().length >
+    assignmentId
+      .trim()
+      .length >
       0 &&
     Number.isInteger(
       score
@@ -360,6 +370,14 @@ function timestampCompare(
   );
 }
 
+/*
+ * Topic percentage:
+ *
+ * Average completed activity percentages
+ * across ALL difficulties for the topic.
+ *
+ * This is used for topic summaries only.
+ */
 function topicAverage(
   assignments:
     AssignmentRecord[],
@@ -370,12 +388,80 @@ function topicAverage(
       (
         assignment
       ) =>
-        assignment.status.toLowerCase() ===
+        assignment.status
+          .toLowerCase() ===
           "completed" &&
         assignment.masteryPercent !==
           null &&
-        assignment.topic.toLowerCase() ===
+        assignment.topic
+          .toLowerCase() ===
           topic.toLowerCase()
+    );
+
+  if (
+    records.length ===
+    0
+  ) {
+    return null;
+  }
+
+  const total =
+    records.reduce(
+      (
+        sum,
+        assignment
+      ) =>
+        sum +
+        (
+          assignment.masteryPercent ??
+          0
+        ),
+      0
+    );
+
+  return Math.round(
+    total /
+      records.length
+  );
+}
+
+/*
+ * Recommendation score:
+ *
+ * Average completed percentages for the
+ * selected topic at the CURRENT difficulty.
+ *
+ * Do not mix Easy, Average and Difficult
+ * activities when deciding the next level.
+ */
+function currentDifficultyAverage(
+  assignments:
+    AssignmentRecord[],
+  topic: string,
+  difficulty: string
+): number | null {
+  const normalizedDifficulty =
+    normalizeDifficulty(
+      difficulty
+    );
+
+  const records =
+    assignments.filter(
+      (
+        assignment
+      ) =>
+        assignment.status
+          .toLowerCase() ===
+          "completed" &&
+        assignment.topic
+          .toLowerCase() ===
+          topic.toLowerCase() &&
+        normalizeDifficulty(
+          assignment.difficulty
+        ) ===
+          normalizedDifficulty &&
+        assignment.masteryPercent !==
+          null
     );
 
   if (
@@ -416,7 +502,7 @@ function recommendedRange(
     AssignmentRecord,
   difficulty:
     string,
-  mastery:
+  recommendationScore:
     number
 ): [
   number,
@@ -432,7 +518,7 @@ function recommendedRange(
         : 10;
 
   if (
-    mastery <
+    recommendationScore <
     60
   ) {
     return [
@@ -450,7 +536,7 @@ function recommendedRange(
   }
 
   if (
-    mastery <
+    recommendationScore <
     80
   ) {
     return [
@@ -497,7 +583,8 @@ function buildRecommendation(
         (
           assignment
         ) =>
-          assignment.status.toLowerCase() ===
+          assignment.status
+            .toLowerCase() ===
             "completed" &&
           assignment.masteryPercent !==
             null
@@ -520,18 +607,22 @@ function buildRecommendation(
     return null;
   }
 
+  /*
+   * Topic selection may use the topic-wide
+   * percentage because this identifies the
+   * topic needing attention.
+   *
+   * The actual next-level decision below
+   * does NOT use this value.
+   */
   let weakestTopic:
     string | null =
     null;
 
-  let weakestPercentage:
+  let weakestTopicPercentage:
     number | null =
     null;
 
-  /*
-   * Android uses this order for
-   * supported topics.
-   */
   for (
     const topic
     of SUPPORTED_TOPICS
@@ -550,36 +641,48 @@ function buildRecommendation(
     }
 
     if (
-      weakestPercentage ===
+      weakestTopicPercentage ===
         null ||
       percentage <
-        weakestPercentage
+        weakestTopicPercentage
     ) {
       weakestTopic =
         topic;
 
-      weakestPercentage =
+      weakestTopicPercentage =
         percentage;
     }
   }
 
   if (
     weakestTopic ===
-      null ||
-    weakestPercentage ===
       null
   ) {
     return null;
   }
 
+  /*
+   * Latest completed activity for this
+   * topic determines the CURRENT
+   * difficulty.
+   */
   const candidates =
     completed.filter(
       (
         assignment
       ) =>
-        assignment.topic.toLowerCase() ===
-        weakestTopic?.toLowerCase()
+        assignment.topic
+          .toLowerCase() ===
+        weakestTopic
+          ?.toLowerCase()
     );
+
+  if (
+    candidates.length ===
+    0
+  ) {
+    return null;
+  }
 
   let source =
     candidates[0];
@@ -616,9 +719,31 @@ function buildRecommendation(
       source.difficulty
     );
 
-  const mastery =
-    weakestPercentage;
+  /*
+   * This is the important Android parity
+   * rule:
+   *
+   * recommendationScore uses only
+   * completed activities at CURRENT
+   * difficulty.
+   */
+  const recommendationScore =
+    currentDifficultyAverage(
+      completed,
+      weakestTopic,
+      current
+    );
 
+  if (
+    recommendationScore ===
+    null
+  ) {
+    return null;
+  }
+
+  /*
+   * Valid current-difficulty evidence.
+   */
   const evidenceMap =
     new Map<
       string,
@@ -630,11 +755,14 @@ function buildRecommendation(
     of completed
   ) {
     if (
-      assignment.topic.toLowerCase() !==
-        source.topic.toLowerCase() ||
+      assignment.topic
+        .toLowerCase() !==
+        source.topic
+          .toLowerCase() ||
       normalizeDifficulty(
         assignment.difficulty
-      ) !== current
+      ) !==
+        current
     ) {
       continue;
     }
@@ -649,7 +777,9 @@ function buildRecommendation(
       assignment.score <
         0 ||
       assignment.score >
-        assignment.totalQuestions
+        assignment.totalQuestions ||
+      assignment.masteryPercent ===
+        null
     ) {
       continue;
     }
@@ -700,13 +830,13 @@ function buildRecommendation(
       100;
 
   const holdHigh =
-    mastery >=
+    recommendationScore >=
       80 &&
     !canAdvance;
 
   const level =
     masteryLevel(
-      mastery
+      recommendationScore
     );
 
   let recommended =
@@ -741,6 +871,12 @@ function buildRecommendation(
   if (
     holdHigh
   ) {
+    /*
+     * Strong final performance without
+     * enough advancement evidence keeps
+     * the current difficulty AND current
+     * range.
+     */
     const minimum =
       clamp(
         source.minNumber,
@@ -762,7 +898,7 @@ function buildRecommendation(
       recommendedRange(
         source,
         recommended,
-        mastery
+        recommendationScore
       );
   }
 
@@ -810,7 +946,7 @@ function buildRecommendation(
     current
   ) {
     reason =
-      `Provide more varied ${weakestTopic} practice within the 0–50 limit.`;
+      `Continue ${weakestTopic} at the current level for more practice.`;
   } else {
     reason =
       `Increase the challenge after strong performance in ${weakestTopic}.`;
@@ -823,8 +959,15 @@ function buildRecommendation(
     topic:
       weakestTopic,
 
+    /*
+     * Compatibility field:
+     *
+     * recommendation.masteryPercent
+     * now stores the recommendation score
+     * calculated at CURRENT difficulty.
+     */
     masteryPercent:
-      mastery,
+      recommendationScore,
 
     masteryLevel:
       level,
@@ -996,7 +1139,8 @@ function scoreEvidence(
       ) =>
         assignment.status ===
           "completed" &&
-        assignment.topic.toLowerCase() ===
+        assignment.topic
+          .toLowerCase() ===
           topic.toLowerCase() &&
         assignment.totalQuestions !==
           null &&
@@ -1060,6 +1204,7 @@ async function loadAttemptEvidence(
           db,
           "liveSessions"
         ),
+
         where(
           "teacherId",
           "==",
@@ -1157,6 +1302,7 @@ async function loadAttemptEvidence(
           latest.id,
           "responses"
         ),
+
         where(
           "sessionId",
           "==",
@@ -1251,7 +1397,8 @@ function seededRandom(
   seed: number
 ): () => number {
   let value =
-    seed >>> 0;
+    seed >>>
+    0;
 
   return () => {
     value +=
@@ -1676,7 +1823,8 @@ function createPreviewQuestions(
   if (
     source.status !==
       "completed" ||
-    source.topic.toLowerCase() !==
+    source.topic
+      .toLowerCase() !==
       topic.toLowerCase()
   ) {
     throw new Error(
@@ -1701,9 +1849,8 @@ function createPreviewQuestions(
   }
 
   /*
-   * Newly generated recommendation
-   * previews must contain at least
-   * five questions.
+   * Newly generated previews contain at
+   * least five questions.
    */
   const count =
     Math.max(
@@ -1711,19 +1858,18 @@ function createPreviewQuestions(
       sourceCount
     );
 
+  /*
+   * IMPORTANT:
+   *
+   * Use the recommendation engine's exact
+   * recommended range.
+   */
   const minimum =
     recommendedMinimum;
 
   const maximum =
     recommendedMaximum;
 
-  /*
-   * Keep the exact range selected
-   * by the recommendation engine.
-   *
-   * Do not replace it with the
-   * difficulty default.
-   */
   if (
     !Number.isInteger(
       minimum
@@ -1937,12 +2083,6 @@ async function ensureTopicRecommendation(
     return;
   }
 
-  /*
-   * RecommendationEngine chooses
-   * one weakest topic, so only
-   * process the assignments passed
-   * for this topic when appropriate.
-   */
   const source =
     assignments.find(
       (
@@ -2083,12 +2223,9 @@ async function ensureTopicRecommendation(
             0;
 
         /*
-         * Preserve the teacher's
-         * existing review state when
-         * enriching the same
-         * recommendation.
+         * Reviewed recommendations are
+         * never silently replaced.
          */
-
         if (
           !recorded.exists()
         ) {
@@ -2113,22 +2250,53 @@ async function ensureTopicRecommendation(
         }
 
         /*
-         * Only a pending recommendation
-         * with no preview is enriched.
-         *
-         * Existing approved or dismissed
-         * recommendations are untouched.
+         * Only repair a missing preview
+         * for a still-pending record.
          */
         if (
           existingStatus ===
             "pending" &&
           !previewExists
         ) {
+          const storedMin =
+            Number(
+              existingData.recommendedMinNumber
+            );
+
+          const storedMax =
+            Number(
+              existingData.recommendedMaxNumber
+            );
+
+          const hasValidStoredRange =
+            Number.isInteger(
+              storedMin
+            ) &&
+            Number.isInteger(
+              storedMax
+            ) &&
+            storedMin >=
+              0 &&
+            storedMax <=
+              50 &&
+            storedMin <=
+              storedMax;
+
+          const previewMinimum =
+            hasValidStoredRange
+              ? storedMin
+              : draft.recommendedMinNumber;
+
+          const previewMaximum =
+            hasValidStoredRange
+              ? storedMax
+              : draft.recommendedMaxNumber;
+
           const preview =
             createPreviewQuestions(
               draft.topic,
-              draft.recommendedMinNumber,
-              draft.recommendedMaxNumber,
+              previewMinimum,
+              previewMaximum,
               source
             );
 
@@ -2140,10 +2308,10 @@ async function ensureTopicRecommendation(
               preview,
 
             recommendedMinNumber:
-              draft.recommendedMinNumber,
+              previewMinimum,
 
             recommendedMaxNumber:
-              draft.recommendedMaxNumber,
+              previewMaximum,
           };
 
           transaction.update(
@@ -2207,6 +2375,10 @@ async function ensureTopicRecommendation(
         topic:
           draft.topic,
 
+        /*
+         * Recommendation score at the
+         * current difficulty.
+         */
         masteryPercent:
           draft.masteryPercent,
 
@@ -2277,11 +2449,6 @@ async function refreshRecommendations(
   assignments:
     AssignmentRecord[]
 ): Promise<void> {
-  /*
-   * Refresh recommendations across
-   * all supported topics.
-   */
-
   for (
     const topic
     of SUPPORTED_TOPICS
@@ -2291,7 +2458,8 @@ async function refreshRecommendations(
         (
           assignment
         ) =>
-          assignment.topic.toLowerCase() ===
+          assignment.topic
+            .toLowerCase() ===
           topic.toLowerCase()
       );
 
@@ -2386,9 +2554,9 @@ async function completeAssignment(
       /*
        * Recovery may run more than once.
        *
-       * If the assignment already contains
-       * this exact completed result, do not
-       * rewrite its completion timestamp.
+       * If this exact completed result is
+       * already saved, preserve its original
+       * completion timestamp.
        */
       if (
         data.status !==
@@ -2496,7 +2664,7 @@ export async function synchronizeCompletedSession(
 
   /*
    * STEP 2
-   * Load all learner assignment history.
+   * Load learner assignment history.
    */
 
   const assignmentsSnapshot =
@@ -2506,11 +2674,13 @@ export async function synchronizeCompletedSession(
           db,
           "assignments"
         ),
+
         where(
           "teacherId",
           "==",
           completedAssignment.teacherId
         ),
+
         where(
           "learnerId",
           "==",
@@ -2536,8 +2706,9 @@ export async function synchronizeCompletedSession(
    * STEP 3
    * Refresh adaptive recommendations.
    *
-   * resultSynced MUST NOT become true
-   * until this succeeds.
+   * resultSynced must not become true
+   * until recommendation processing
+   * succeeds.
    */
 
   await refreshRecommendations(
@@ -2548,7 +2719,8 @@ export async function synchronizeCompletedSession(
 
   /*
    * STEP 4
-   * Mark the Live Session as synced.
+   * Mark session result synchronization
+   * complete.
    */
 
   if (

@@ -27,6 +27,13 @@ import {
 
 import TeacherLayout from "../components/TeacherLayout";
 
+import {
+  sectionContains,
+  subscribeTeacherSections,
+  validSchoolYear,
+  type TeacherSection,
+} from "../services/teacherSections";
+
 import "./TeacherDashboardPage.css";
 
 interface TeacherProfile {
@@ -37,7 +44,20 @@ interface TeacherProfile {
 }
 
 interface Learner {
+  id: string;
+
+  firstName: string;
+  lastName: string;
+
   status: string;
+
+  grade: string;
+  section: string;
+  schoolYear: string;
+
+  sectionArchiveId:
+    | string
+    | null;
 }
 
 interface Activity {
@@ -56,6 +76,15 @@ interface GuardianRequest {
 }
 
 interface LiveSession {
+  status: string;
+}
+
+interface PendingRecommendation {
+  learnerId: string;
+  learnerName: string;
+
+  topic: string;
+
   status: string;
 }
 
@@ -81,6 +110,18 @@ function teacherName(
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+function learnerName(
+  learner: Learner
+): string {
+  return [
+    learner.firstName,
+    learner.lastName,
+  ]
+    .filter(Boolean)
+    .join(" ") ||
+    "Learner";
 }
 
 function UsersIcon() {
@@ -256,6 +297,12 @@ function TeacherDashboardPage() {
     useNavigate();
 
   const [
+    teacherId,
+    setTeacherId,
+  ] =
+    useState("");
+
+  const [
     profile,
     setProfile,
   ] =
@@ -273,6 +320,14 @@ function TeacherDashboardPage() {
     useState<Learner[]>(
       []
     );
+
+  const [
+    sections,
+    setSections,
+  ] =
+    useState<
+      TeacherSection[]
+    >([]);
 
   const [
     activities,
@@ -307,10 +362,54 @@ function TeacherDashboardPage() {
     >([]);
 
   const [
-    loading,
-    setLoading,
+    recommendations,
+    setRecommendations,
   ] =
-    useState(true);
+    useState<
+      PendingRecommendation[]
+    >([]);
+
+  const [
+    selectedSchoolYear,
+    setSelectedSchoolYear,
+  ] =
+    useState("");
+
+  const [
+    learnersLoaded,
+    setLearnersLoaded,
+  ] =
+    useState(false);
+
+  const [
+    learnersFailed,
+    setLearnersFailed,
+  ] =
+    useState(false);
+
+  const [
+    sectionsLoaded,
+    setSectionsLoaded,
+  ] =
+    useState(false);
+
+  const [
+    sectionsFailed,
+    setSectionsFailed,
+  ] =
+    useState(false);
+
+  const [
+    recommendationsLoaded,
+    setRecommendationsLoaded,
+  ] =
+    useState(false);
+
+  const [
+    recommendationsFailed,
+    setRecommendationsFailed,
+  ] =
+    useState(false);
 
   const [
     error,
@@ -330,6 +429,10 @@ function TeacherDashboardPage() {
       | undefined;
 
     let unsubscribeLearners:
+      | (() => void)
+      | undefined;
+
+    let unsubscribeSections:
       | (() => void)
       | undefined;
 
@@ -355,22 +458,52 @@ function TeacherDashboardPage() {
         (
           user
         ) => {
-          if (!user) {
-            navigate("/");
+          unsubscribeProfile?.();
+          unsubscribeLearners?.();
+          unsubscribeSections?.();
+          unsubscribeActivities?.();
+          unsubscribeBoards?.();
+          unsubscribeGuardianRequests?.();
+          unsubscribeLiveSessions?.();
+
+          if (
+            !user
+          ) {
+            navigate(
+              "/"
+            );
 
             return;
           }
 
-          setLoading(
-            true
+          setTeacherId(
+            user.uid
           );
 
           setError(
             ""
           );
 
+          setLearnersLoaded(
+            false
+          );
+
+          setLearnersFailed(
+            false
+          );
+
+          setSectionsLoaded(
+            false
+          );
+
+          setSectionsFailed(
+            false
+          );
+
           /*
+           * =========================
            * TEACHER PROFILE
+           * =========================
            */
 
           unsubscribeProfile =
@@ -431,7 +564,9 @@ function TeacherDashboardPage() {
             );
 
           /*
+           * =========================
            * LEARNERS
+           * =========================
            */
 
           unsubscribeLearners =
@@ -461,18 +596,62 @@ function TeacherDashboardPage() {
                         learnerDocument.data();
 
                       return {
+                        id:
+                          learnerDocument.id,
+
+                        firstName:
+                          String(
+                            data.firstName ??
+                              ""
+                          ),
+
+                        lastName:
+                          String(
+                            data.lastName ??
+                              ""
+                          ),
+
                         status:
                           String(
                             data.status ??
                               "active"
                           ),
+
+                        grade:
+                          String(
+                            data.grade ??
+                              ""
+                          ),
+
+                        section:
+                          String(
+                            data.section ??
+                              ""
+                          ),
+
+                        schoolYear:
+                          String(
+                            data.schoolYear ??
+                              ""
+                          ),
+
+                        sectionArchiveId:
+                          typeof data.sectionArchiveId ===
+                            "string" &&
+                          data.sectionArchiveId.trim()
+                            ? data.sectionArchiveId
+                            : null,
                       };
                     }
                   )
                 );
 
-                setLoading(
+                setLearnersFailed(
                   false
+                );
+
+                setLearnersLoaded(
+                  true
                 );
               },
 
@@ -484,18 +663,88 @@ function TeacherDashboardPage() {
                   snapshotError
                 );
 
-                setError(
-                  "Some dashboard information could not be loaded."
+                setLearners(
+                  []
                 );
 
-                setLoading(
-                  false
+                setLearnersFailed(
+                  true
+                );
+
+                setLearnersLoaded(
+                  true
+                );
+
+                setError(
+                  "Some dashboard information could not be loaded. Unavailable counts are shown as —."
                 );
               }
             );
 
           /*
+           * =========================
+           * SECTIONS
+           * =========================
+           */
+
+          unsubscribeSections =
+            subscribeTeacherSections(
+              user.uid,
+
+              (
+                nextSections
+              ) => {
+                setSections(
+                  nextSections.filter(
+                    (
+                      section
+                    ) =>
+                      !section.archived &&
+                      validSchoolYear(
+                        section.schoolYear
+                      )
+                  )
+                );
+
+                setSectionsFailed(
+                  false
+                );
+
+                setSectionsLoaded(
+                  true
+                );
+              },
+
+              (
+                sectionError
+              ) => {
+                console.error(
+                  "Could not load teacher sections:",
+                  sectionError
+                );
+
+                setSections(
+                  []
+                );
+
+                setSectionsFailed(
+                  true
+                );
+
+                setSectionsLoaded(
+                  true
+                );
+
+                setError(
+                  "Some dashboard information could not be loaded. Unavailable counts are shown as —."
+                );
+              }
+            );
+
+          /*
+           * =========================
            * ACTIVITIES
+           * =========================
            */
 
           unsubscribeActivities =
@@ -542,11 +791,22 @@ function TeacherDashboardPage() {
                     }
                   )
                 );
+              },
+
+              (
+                snapshotError
+              ) => {
+                console.error(
+                  "Could not load activities:",
+                  snapshotError
+                );
               }
             );
 
           /*
+           * =========================
            * SMART BOARDS
+           * =========================
            */
 
           unsubscribeBoards =
@@ -598,7 +858,9 @@ function TeacherDashboardPage() {
             );
 
           /*
+           * =========================
            * GUARDIAN REQUESTS
+           * =========================
            */
 
           unsubscribeGuardianRequests =
@@ -650,7 +912,9 @@ function TeacherDashboardPage() {
             );
 
           /*
+           * =========================
            * LIVE SESSIONS
+           * =========================
            */
 
           unsubscribeLiveSessions =
@@ -708,6 +972,7 @@ function TeacherDashboardPage() {
 
       unsubscribeProfile?.();
       unsubscribeLearners?.();
+      unsubscribeSections?.();
       unsubscribeActivities?.();
       unsubscribeBoards?.();
       unsubscribeGuardianRequests?.();
@@ -719,26 +984,428 @@ function TeacherDashboardPage() {
 
   /*
    * =========================
-   * COUNTS
+   * SCHOOL YEARS
    * =========================
    */
 
-  const activeLearnerCount =
+  const schoolYears =
     useMemo(
       () =>
-        learners.filter(
+        Array.from(
+          new Set(
+            sections
+              .filter(
+                (
+                  section
+                ) =>
+                  validSchoolYear(
+                    section.schoolYear
+                  )
+              )
+              .map(
+                (
+                  section
+                ) =>
+                  section.schoolYear
+              )
+          )
+        ).sort(
           (
-            learner
+            first,
+            second
           ) =>
-            normalizeStatus(
-              learner.status
-            ) ===
-            "active"
-        ).length,
+            second.localeCompare(
+              first
+            )
+        ),
       [
-        learners,
+        sections,
       ]
     );
+
+  useEffect(() => {
+    if (
+      schoolYears.length ===
+      0
+    ) {
+      setSelectedSchoolYear(
+        ""
+      );
+
+      return;
+    }
+
+    if (
+      selectedSchoolYear &&
+      schoolYears.includes(
+        selectedSchoolYear
+      )
+    ) {
+      return;
+    }
+
+    setSelectedSchoolYear(
+      schoolYears[0]
+    );
+  }, [
+    schoolYears,
+    selectedSchoolYear,
+  ]);
+
+  /*
+   * =========================
+   * ACTIVE SECTIONS
+   * =========================
+   */
+
+  const selectedYearSections =
+    useMemo(
+      () =>
+        sections.filter(
+          (
+            section
+          ) =>
+            !section.archived &&
+            section.schoolYear ===
+              selectedSchoolYear
+        ),
+      [
+        sections,
+        selectedSchoolYear,
+      ]
+    );
+
+  /*
+   * =========================
+   * ELIGIBLE LEARNERS
+   * =========================
+   */
+
+  const eligibleLearners =
+    useMemo(
+      () => {
+        if (
+          !selectedSchoolYear
+        ) {
+          return [];
+        }
+
+        return learners.filter(
+          (
+            learner
+          ) => {
+            if (
+              normalizeStatus(
+                learner.status
+              ) !==
+              "active"
+            ) {
+              return false;
+            }
+
+            if (
+              learner.sectionArchiveId
+            ) {
+              return false;
+            }
+
+            if (
+              learner.schoolYear !==
+              selectedSchoolYear
+            ) {
+              return false;
+            }
+
+            return selectedYearSections.some(
+              (
+                section
+              ) =>
+                sectionContains(
+                  section,
+                  learner.grade,
+                  learner.section,
+                  learner.schoolYear
+                )
+            );
+          }
+        );
+      },
+      [
+        learners,
+        selectedSchoolYear,
+        selectedYearSections,
+      ]
+    );
+
+  /*
+   * =========================
+   * CURRENT PENDING
+   * RECOMMENDATIONS
+   * =========================
+   *
+   * Read only:
+   *
+   * recommendations/{learnerId}/topics
+   *
+   * History is intentionally excluded.
+   * =========================
+   */
+
+  useEffect(() => {
+    setRecommendations(
+      []
+    );
+
+    setRecommendationsLoaded(
+      false
+    );
+
+    setRecommendationsFailed(
+      false
+    );
+
+    if (
+      !teacherId ||
+      !learnersLoaded ||
+      !sectionsLoaded
+    ) {
+      return;
+    }
+
+    if (
+      learnersFailed ||
+      sectionsFailed
+    ) {
+      setRecommendationsFailed(
+        true
+      );
+
+      setRecommendationsLoaded(
+        true
+      );
+
+      return;
+    }
+
+    if (
+      eligibleLearners.length ===
+      0
+    ) {
+      setRecommendationsLoaded(
+        true
+      );
+
+      return;
+    }
+
+    const snapshots =
+      new Map<
+        string,
+        PendingRecommendation[]
+      >();
+
+    const loadedLearners =
+      new Set<string>();
+
+    let readFailed =
+      false;
+
+    const publish =
+      () => {
+        if (
+          readFailed
+        ) {
+          return;
+        }
+
+        const combined =
+          Array.from(
+            snapshots.values()
+          )
+            .flat()
+            .filter(
+              (
+                recommendation
+              ) =>
+                normalizeStatus(
+                  recommendation.status
+                ) ===
+                "pending"
+            )
+            .sort(
+              (
+                first,
+                second
+              ) => {
+                const learnerComparison =
+                  first.learnerName.localeCompare(
+                    second.learnerName,
+                    undefined,
+                    {
+                      sensitivity:
+                        "base",
+                    }
+                  );
+
+                if (
+                  learnerComparison !==
+                  0
+                ) {
+                  return learnerComparison;
+                }
+
+                return first.topic.localeCompare(
+                  second.topic
+                );
+              }
+            );
+
+        setRecommendations(
+          combined
+        );
+
+        if (
+          loadedLearners.size ===
+          eligibleLearners.length
+        ) {
+          setRecommendationsLoaded(
+            true
+          );
+        }
+      };
+
+    const unsubscribeRecommendations =
+      eligibleLearners.map(
+        (
+          learner
+        ) => {
+          const reference =
+            collection(
+              db,
+              "recommendations",
+              learner.id,
+              "topics"
+            );
+
+          return onSnapshot(
+            reference,
+
+            (
+              snapshot
+            ) => {
+              if (
+                auth.currentUser?.uid !==
+                teacherId
+              ) {
+                return;
+              }
+
+              const list =
+                snapshot.docs
+                  .map(
+                    (
+                      recommendationDocument
+                    ): PendingRecommendation => {
+                      const data =
+                        recommendationDocument.data();
+
+                      return {
+                        learnerId:
+                          learner.id,
+
+                        learnerName:
+                          learnerName(
+                            learner
+                          ),
+
+                        topic:
+                          String(
+                            data.topic ??
+                              ""
+                          ),
+
+                        status:
+                          String(
+                            data.status ??
+                              ""
+                          ),
+                      };
+                    }
+                  )
+                  .filter(
+                    (
+                      recommendation
+                    ) =>
+                      recommendation.topic.trim()
+                        .length >
+                      0
+                  );
+
+              snapshots.set(
+                learner.id,
+                list
+              );
+
+              loadedLearners.add(
+                learner.id
+              );
+
+              publish();
+            },
+
+            (
+              recommendationError
+            ) => {
+              console.error(
+                `Could not load recommendations for ${learner.id}:`,
+                recommendationError
+              );
+
+              readFailed =
+                true;
+
+              setRecommendations(
+                []
+              );
+
+              setRecommendationsFailed(
+                true
+              );
+
+              setRecommendationsLoaded(
+                true
+              );
+
+              setError(
+                "Some dashboard information could not be loaded. Unavailable counts are shown as —."
+              );
+            }
+          );
+        }
+      );
+
+    return () => {
+      unsubscribeRecommendations.forEach(
+        (
+          unsubscribe
+        ) =>
+          unsubscribe()
+      );
+    };
+  }, [
+    teacherId,
+    eligibleLearners,
+    learnersLoaded,
+    learnersFailed,
+    sectionsLoaded,
+    sectionsFailed,
+  ]);
+
+  /*
+   * =========================
+   * OTHER COUNTS
+   * =========================
+   */
 
   const activeActivityCount =
     useMemo(
@@ -793,6 +1460,42 @@ function TeacherDashboardPage() {
       ]
     );
 
+  /*
+   * =========================
+   * DISPLAY VALUES
+   * =========================
+   */
+
+  const classReadAvailable =
+    learnersLoaded &&
+    sectionsLoaded &&
+    !learnersFailed &&
+    !sectionsFailed;
+
+  const activeLearnerCount:
+    number | null =
+    classReadAvailable
+      ? eligibleLearners.length
+      : null;
+
+  const activeSectionCount:
+    number | null =
+    sectionsLoaded &&
+    !sectionsFailed
+      ? selectedYearSections.length
+      : null;
+
+  const pendingRecommendationCount:
+    number | null =
+    recommendationsLoaded &&
+    !recommendationsFailed
+      ? recommendations.length
+      : null;
+
+  const firstPendingRecommendation =
+    recommendations[0] ??
+    null;
+
   const displayName =
     teacherName(
       profile
@@ -809,6 +1512,17 @@ function TeacherDashboardPage() {
       ) ||
       "T"
     ).toUpperCase();
+
+  const openRecommendation = (
+    recommendation:
+      PendingRecommendation
+  ) => {
+    navigate(
+      `/teacher/learners/${recommendation.learnerId}/performance?topic=${encodeURIComponent(
+        recommendation.topic
+      )}`
+    );
+  };
 
   return (
     <TeacherLayout>
@@ -877,6 +1591,285 @@ function TeacherDashboardPage() {
       )}
 
       {/* =========================
+          MY CLASS
+          ========================= */}
+
+      <section className="teacher-dashboard-class-card">
+
+        <div className="teacher-dashboard-class-top">
+
+          <div>
+
+            <span className="teacher-dashboard-class-eyebrow">
+              MY CLASS
+            </span>
+
+            <h3>
+              Classroom Overview
+            </h3>
+
+            <p>
+              View active learners, sections, and recommendations for one school year.
+            </p>
+
+          </div>
+
+          <div className="teacher-dashboard-year-field">
+
+            <label htmlFor="dashboard-school-year">
+              SCHOOL YEAR
+            </label>
+
+            <select
+              id="dashboard-school-year"
+              value={
+                selectedSchoolYear
+              }
+              disabled={
+                !sectionsLoaded ||
+                sectionsFailed ||
+                schoolYears.length ===
+                  0
+              }
+              onChange={(
+                event
+              ) =>
+                setSelectedSchoolYear(
+                  event.target.value
+                )
+              }
+            >
+
+              {schoolYears.length ===
+                0 && (
+                <option value="">
+                  No school year set
+                </option>
+              )}
+
+              {schoolYears.map(
+                (
+                  schoolYear
+                ) => (
+                  <option
+                    key={
+                      schoolYear
+                    }
+                    value={
+                      schoolYear
+                    }
+                  >
+                    {schoolYear}
+                  </option>
+                )
+              )}
+
+            </select>
+
+          </div>
+
+        </div>
+
+        <div className="teacher-dashboard-class-stats">
+
+          <button
+            type="button"
+            className="teacher-dashboard-class-stat"
+            onClick={() =>
+              navigate(
+                "/teacher/learners"
+              )
+            }
+          >
+
+            <span>
+              ACTIVE LEARNERS
+            </span>
+
+            <strong>
+              {activeLearnerCount ===
+              null
+                ? "—"
+                : activeLearnerCount}
+            </strong>
+
+            <p>
+              {activeLearnerCount ===
+              null
+                ? "Unavailable"
+                : selectedSchoolYear
+                  ? `Eligible in ${selectedSchoolYear}`
+                  : "No school year selected"}
+            </p>
+
+          </button>
+
+          <button
+            type="button"
+            className="teacher-dashboard-class-stat"
+            onClick={() =>
+              navigate(
+                "/teacher/sections"
+              )
+            }
+          >
+
+            <span>
+              ACTIVE SECTIONS
+            </span>
+
+            <strong>
+              {activeSectionCount ===
+              null
+                ? "—"
+                : activeSectionCount}
+            </strong>
+
+            <p>
+              {activeSectionCount ===
+              null
+                ? "Unavailable"
+                : selectedSchoolYear
+                  ? `Registered in ${selectedSchoolYear}`
+                  : "No school year selected"}
+            </p>
+
+          </button>
+
+          <button
+            type="button"
+            className="teacher-dashboard-class-stat recommendation"
+            disabled={
+              pendingRecommendationCount ===
+                null ||
+              pendingRecommendationCount ===
+                0 ||
+              !firstPendingRecommendation
+            }
+            onClick={() => {
+              if (
+                firstPendingRecommendation
+              ) {
+                openRecommendation(
+                  firstPendingRecommendation
+                );
+              }
+            }}
+          >
+
+            <span>
+              RECOMMENDATIONS
+            </span>
+
+            <strong>
+              {pendingRecommendationCount ===
+              null
+                ? "—"
+                : pendingRecommendationCount}
+            </strong>
+
+            <p>
+              {pendingRecommendationCount ===
+              null
+                ? "Unavailable"
+                : pendingRecommendationCount >
+                    0
+                  ? "Pending teacher review"
+                  : "No pending reviews"}
+            </p>
+
+          </button>
+
+        </div>
+
+        {sectionsLoaded &&
+          !sectionsFailed &&
+          schoolYears.length ===
+            0 && (
+          <div className="teacher-dashboard-class-note">
+
+            No active section currently has a valid school year. Open Manage Sections to set one.
+
+          </div>
+        )}
+
+        {pendingRecommendationCount !==
+          null &&
+          pendingRecommendationCount >
+            0 && (
+          <div className="teacher-dashboard-recommendations">
+
+            <span className="teacher-dashboard-recommendations-label">
+              PENDING REVIEWS
+            </span>
+
+            <div className="teacher-dashboard-recommendation-list">
+
+              {recommendations
+                .slice(
+                  0,
+                  3
+                )
+                .map(
+                  (
+                    recommendation,
+                    index
+                  ) => (
+                    <button
+                      key={`${recommendation.learnerId}-${recommendation.topic}-${index}`}
+                      type="button"
+                      onClick={() =>
+                        openRecommendation(
+                          recommendation
+                        )
+                      }
+                    >
+
+                      <div>
+
+                        <strong>
+                          {
+                            recommendation.learnerName
+                          }
+                        </strong>
+
+                        <span>
+                          {
+                            recommendation.topic
+                          }
+                        </span>
+
+                      </div>
+
+                      <ArrowIcon />
+
+                    </button>
+                  )
+                )}
+
+            </div>
+
+            {recommendations.length >
+              3 && (
+              <p className="teacher-dashboard-recommendations-more">
+                +{" "}
+                {recommendations.length -
+                  3}{" "}
+                more pending{" "}
+                {recommendations.length -
+                  3 ===
+                1
+                  ? "recommendation"
+                  : "recommendations"}
+              </p>
+            )}
+
+          </div>
+        )}
+
+      </section>
+
+      {/* =========================
           OVERVIEW
           ========================= */}
 
@@ -889,13 +1882,16 @@ function TeacherDashboardPage() {
           </span>
 
           <strong>
-            {loading
+            {activeLearnerCount ===
+            null
               ? "—"
               : activeLearnerCount}
           </strong>
 
           <p>
-            Currently active
+            {selectedSchoolYear
+              ? selectedSchoolYear
+              : "School year not set"}
           </p>
 
         </div>
@@ -983,13 +1979,14 @@ function TeacherDashboardPage() {
           <div className="teacher-dashboard-learner-count">
 
             <strong>
-              {
-                activeLearnerCount
-              }
+              {activeLearnerCount ===
+              null
+                ? "—"
+                : activeLearnerCount}
             </strong>
 
             <span>
-              active
+              eligible
             </span>
 
           </div>
@@ -1217,7 +2214,7 @@ function TeacherDashboardPage() {
               </strong>
 
               <span>
-                Create and organize Grade 1 and Grade 2 sections.
+                Organize school years, Grade 1 and Grade 2 sections.
               </span>
 
             </div>

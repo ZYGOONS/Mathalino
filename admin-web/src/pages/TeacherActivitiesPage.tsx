@@ -85,6 +85,18 @@ interface TopicDefinition {
   description: string;
 }
 
+type ActivityConfirmationAction =
+  | "trash"
+  | "restore"
+  | "delete";
+
+interface ActivityConfirmationState {
+  activity: Activity;
+
+  action:
+    ActivityConfirmationAction;
+}
+
 const TOPICS:
   TopicDefinition[] = [
     {
@@ -249,6 +261,40 @@ function formatDate(
     );
 }
 
+function TrashIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18" />
+
+      <path d="M8 6V4h8v2" />
+
+      <path d="M19 6 18 20H6L5 6" />
+
+      <path d="M10 10v6" />
+
+      <path d="M14 10v6" />
+    </svg>
+  );
+}
+
+function RestoreIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+
+      <path d="M3 4v6h6" />
+
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
 function TeacherActivitiesPage() {
   const navigate =
     useNavigate();
@@ -304,6 +350,16 @@ function TeacherActivitiesPage() {
     setError,
   ] =
     useState("");
+
+  const [
+    confirmation,
+    setConfirmation,
+  ] =
+    useState<
+      ActivityConfirmationState | null
+    >(
+      null
+    );
 
   /*
    * =========================
@@ -661,84 +717,87 @@ function TeacherActivitiesPage() {
 
   /*
    * =========================
-   * TRASH / RESTORE
+   * OPEN CONFIRMATION
    * =========================
    */
 
   const handleTrashChange =
-    async (
+    (
       activity:
         Activity,
       trash: boolean
     ) => {
-      const confirmed =
-        window.confirm(
+      setError(
+        ""
+      );
+
+      setConfirmation({
+        activity,
+
+        action:
           trash
-            ? `Move "${activity.title}" to Trash?\n\nThe activity will no longer be available for new assignments. Existing completed results and history will remain.`
-            : `Restore "${activity.title}" to the Activity Library?`
-        );
+            ? "trash"
+            : "restore",
+      });
+    };
 
-      if (
-        !confirmed
-      ) {
-        return;
-      }
+  const handlePermanentDelete =
+    (
+      activity:
+        Activity
+    ) => {
+      setError(
+        ""
+      );
 
-      try {
-        setBusyActivityId(
-          activity.id
-        );
+      setConfirmation({
+        activity,
 
-        setError(
-          ""
-        );
-
-        await setActivityTrashed(
-          activity.id,
-          trash
-        );
-      } catch (
-        trashError
-      ) {
-        console.error(
-          "Could not update activity:",
-          trashError
-        );
-
-        setError(
-          trashError instanceof
-          Error
-            ? trashError.message
-            : "Could not update activity."
-        );
-      } finally {
-        setBusyActivityId(
-          null
-        );
-      }
+        action:
+          "delete",
+      });
     };
 
   /*
    * =========================
-   * REMOVE PERMANENTLY
+   * CLOSE CONFIRMATION
    * =========================
    */
 
-  const handlePermanentDelete =
-    async (
-      activity:
-        Activity
-    ) => {
-      const confirmed =
-        window.confirm(
-          `Remove "${activity.title}" permanently?\n\nThe activity document will be removed and cannot be restored. Existing completed assignments, results, sessions, and history will remain saved.`
-        );
-
+  const closeConfirmation =
+    () => {
       if (
-        !confirmed
+        confirmation &&
+        busyActivityId ===
+          confirmation.activity.id
       ) {
         return;
       }
+
+      setConfirmation(
+        null
+      );
+    };
+
+  /*
+   * =========================
+   * EXECUTE CONFIRMATION
+   * =========================
+   */
+
+  const executeConfirmation =
+    async () => {
+      if (
+        !confirmation
+      ) {
+        return;
+      }
+
+      const {
+        activity,
+        action,
+      } =
+        confirmation;
 
       try {
         setBusyActivityId(
@@ -749,22 +808,61 @@ function TeacherActivitiesPage() {
           ""
         );
 
-        await permanentlyDeleteActivity(
-          activity.id
+        if (
+          action ===
+          "trash"
+        ) {
+          await setActivityTrashed(
+            activity.id,
+            true
+          );
+        }
+
+        if (
+          action ===
+          "restore"
+        ) {
+          await setActivityTrashed(
+            activity.id,
+            false
+          );
+        }
+
+        if (
+          action ===
+          "delete"
+        ) {
+          await permanentlyDeleteActivity(
+            activity.id
+          );
+        }
+
+        setConfirmation(
+          null
         );
       } catch (
-        deleteError
+        actionError
       ) {
         console.error(
-          "Could not permanently remove activity:",
-          deleteError
+          action ===
+          "delete"
+            ? "Could not permanently remove activity:"
+            : "Could not update activity:",
+          actionError
         );
 
         setError(
-          deleteError instanceof
+          actionError instanceof
           Error
-            ? deleteError.message
-            : "Could not permanently remove activity."
+            ? actionError.message
+            : action ===
+                "delete"
+              ? "Could not permanently remove activity."
+              : "Could not update activity."
+        );
+
+        setConfirmation(
+          null
         );
       } finally {
         setBusyActivityId(
@@ -799,7 +897,114 @@ function TeacherActivitiesPage() {
       setError(
         ""
       );
+
+      setConfirmation(
+        null
+      );
     };
+
+  /*
+   * =========================
+   * MODAL CONTENT
+   * =========================
+   */
+
+  const confirmationContent =
+    confirmation
+      ? (() => {
+          const activityTitle =
+            confirmation.activity.title.trim() ||
+            "Untitled Activity";
+
+          if (
+            confirmation.action ===
+            "trash"
+          ) {
+            return {
+              variant:
+                "danger",
+
+              icon:
+                <TrashIcon />,
+
+              eyebrow:
+                "MOVE TO TRASH",
+
+              title:
+                `Move "${activityTitle}" to Trash?`,
+
+              description:
+                "The activity will no longer be available for new assignments.",
+
+              note:
+                "Existing completed results and history will remain saved. You can restore this activity from Trash.",
+
+              cancelLabel:
+                "Keep Activity",
+
+              confirmLabel:
+                "Move to Trash",
+            };
+          }
+
+          if (
+            confirmation.action ===
+            "restore"
+          ) {
+            return {
+              variant:
+                "restore",
+
+              icon:
+                <RestoreIcon />,
+
+              eyebrow:
+                "RESTORE ACTIVITY",
+
+              title:
+                `Restore "${activityTitle}"?`,
+
+              description:
+                "This activity will return to the Activity Library.",
+
+              note:
+                "Teachers will be able to use it for new assignments again. Existing results and history remain unchanged.",
+
+              cancelLabel:
+                "Keep in Trash",
+
+              confirmLabel:
+                "Restore Activity",
+            };
+          }
+
+          return {
+            variant:
+              "danger",
+
+            icon:
+              <TrashIcon />,
+
+            eyebrow:
+              "REMOVE PERMANENTLY",
+
+            title:
+              `Remove "${activityTitle}" permanently?`,
+
+            description:
+              "This activity will be removed and cannot be restored.",
+
+            note:
+              "Existing completed assignments, results, sessions, and history will remain saved.",
+
+            cancelLabel:
+              "Keep Activity",
+
+            confirmLabel:
+              "Remove Permanently",
+          };
+        })()
+      : null;
 
   return (
     <TeacherLayout>
@@ -998,7 +1203,7 @@ function TeacherActivitiesPage() {
           </section>
 
           {/* =========================
-              SELECT A TOPIC
+              SELECT TOPIC EMPTY STATE
               ========================= */}
 
           {!selectedTopic && (
@@ -1102,6 +1307,10 @@ function TeacherActivitiesPage() {
 
               </div>
 
+              {/* =========================
+                  EMPTY TOPIC
+                  ========================= */}
+
               {selectedActivities.length ===
                 0 && (
                 <div className="teacher-activities-empty">
@@ -1138,6 +1347,10 @@ function TeacherActivitiesPage() {
 
                 </div>
               )}
+
+              {/* =========================
+                  ACTIVITY CARDS
+                  ========================= */}
 
               {selectedActivities.length >
                 0 && (
@@ -1200,8 +1413,6 @@ function TeacherActivitiesPage() {
                             </span>
 
                           </div>
-
-                          {/* No repeated topic heading here. */}
 
                           <div className="teacher-activity-meta">
 
@@ -1305,7 +1516,7 @@ function TeacherActivitiesPage() {
                                     busy
                                   }
                                   onClick={() => {
-                                    void handleTrashChange(
+                                    handleTrashChange(
                                       activity,
                                       true
                                     );
@@ -1327,7 +1538,7 @@ function TeacherActivitiesPage() {
                                     busy
                                   }
                                   onClick={() => {
-                                    void handleTrashChange(
+                                    handleTrashChange(
                                       activity,
                                       false
                                     );
@@ -1345,7 +1556,7 @@ function TeacherActivitiesPage() {
                                     busy
                                   }
                                   onClick={() => {
-                                    void handlePermanentDelete(
+                                    handlePermanentDelete(
                                       activity
                                     );
                                   }}
@@ -1372,6 +1583,109 @@ function TeacherActivitiesPage() {
           )}
 
         </>
+      )}
+
+      {/* =========================
+          CUSTOM ACTIVITY MODAL
+          ========================= */}
+
+      {confirmation &&
+        confirmationContent && (
+        <div
+          className="teacher-activity-modal-backdrop"
+          role="presentation"
+          onMouseDown={(
+            event
+          ) => {
+            if (
+              event.target ===
+              event.currentTarget
+            ) {
+              closeConfirmation();
+            }
+          }}
+        >
+
+          <div
+            className={`teacher-activity-modal ${confirmationContent.variant}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="activity-confirmation-title"
+          >
+
+            <div className="teacher-activity-modal-icon">
+              {
+                confirmationContent.icon
+              }
+            </div>
+
+            <span className="teacher-activity-modal-eyebrow">
+              {
+                confirmationContent.eyebrow
+              }
+            </span>
+
+            <h3 id="activity-confirmation-title">
+              {
+                confirmationContent.title
+              }
+            </h3>
+
+            <p className="teacher-activity-modal-description">
+              {
+                confirmationContent.description
+              }
+            </p>
+
+            <div className="teacher-activity-modal-note">
+              {
+                confirmationContent.note
+              }
+            </div>
+
+            <div className="teacher-activity-modal-actions">
+
+              <button
+                type="button"
+                className="teacher-activity-modal-cancel"
+                disabled={
+                  busyActivityId ===
+                  confirmation.activity.id
+                }
+                onClick={
+                  closeConfirmation
+                }
+              >
+                {
+                  confirmationContent.cancelLabel
+                }
+              </button>
+
+              <button
+                type="button"
+                className={`teacher-activity-modal-confirm ${confirmationContent.variant}`}
+                disabled={
+                  busyActivityId ===
+                  confirmation.activity.id
+                }
+                onClick={() => {
+                  void executeConfirmation();
+                }}
+              >
+                {busyActivityId ===
+                confirmation.activity.id
+                  ? confirmation.action ===
+                      "delete"
+                    ? "Removing..."
+                    : "Updating..."
+                  : confirmationContent.confirmLabel}
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
       )}
 
     </TeacherLayout>

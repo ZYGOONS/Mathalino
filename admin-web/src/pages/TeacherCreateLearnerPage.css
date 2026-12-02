@@ -1,9 +1,8 @@
 .teacher-create-learner-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  width: 100%;
+  max-width: 1000px;
 
-  gap: 24px;
+  box-sizing: border-box;
 
   margin-bottom: 25px;
 }
@@ -28,6 +27,10 @@
   cursor: pointer;
 }
 
+.teacher-create-learner-back:hover {
+  color: #006d64;
+}
+
 .teacher-create-learner-eyebrow {
   display: block;
 
@@ -47,14 +50,21 @@
   color: #102d3c;
 
   font-size: 30px;
+  font-weight: 750;
+
+  line-height: 1.15;
 }
 
 .teacher-create-learner-heading p {
+  max-width: 620px;
+
   margin: 8px 0 0;
 
   color: #71838b;
 
   font-size: 14px;
+
+  line-height: 1.5;
 }
 
 /* =========================
@@ -508,12 +518,6 @@
    ========================= */
 
 @media (max-width: 700px) {
-  .teacher-create-learner-heading {
-    align-items: flex-start;
-
-    flex-direction: column;
-  }
-
   .teacher-create-learner-import {
     width: 100%;
   }

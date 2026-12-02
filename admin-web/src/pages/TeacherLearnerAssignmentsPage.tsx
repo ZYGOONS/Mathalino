@@ -32,7 +32,21 @@ import {
 
 import TeacherLayout from "../components/TeacherLayout";
 
+import {
+  cleanSectionName,
+  normalizeGrade,
+  sectionIdentity,
+  subscribeTeacherSections,
+  validSchoolYear,
+  type SupportedGrade,
+  type TeacherSection,
+} from "../services/teacherSections";
+
 import "./TeacherLearnerAssignmentsPage.css";
+
+/* =========================
+   TYPES
+   ========================= */
 
 interface Learner {
   id: string;
@@ -42,7 +56,15 @@ interface Learner {
   firstName: string;
   lastName: string;
 
+  grade: string;
+  section: string;
+  schoolYear: string;
+
   status: string;
+
+  sectionArchiveId:
+    | string
+    | null;
 
   activeAssignmentId:
     | string
@@ -60,9 +82,12 @@ interface Activity {
 
   title: string;
   topic: string;
+  grade: string;
+
   difficulty: string;
 
   questionCount: number;
+  savedQuestionsCount: number;
 
   minNumber: number;
   maxNumber: number;
@@ -93,9 +118,13 @@ interface Assignment {
   topic: string;
   difficulty: string;
 
-  totalQuestions: number | null;
+  totalQuestions:
+    | number
+    | null;
 
   status: string;
+
+  hasStarted: boolean;
 
   currentSessionId:
     | string
@@ -110,24 +139,54 @@ interface Assignment {
     | null;
 }
 
+interface RegistrySection {
+  grade: SupportedGrade;
+
+  name: string;
+  schoolYear: string;
+
+  identity: string;
+}
+
+/* =========================
+   HELPERS
+   ========================= */
+
+function normalizeStatus(
+  value: unknown
+): string {
+  return String(
+    value ?? ""
+  )
+    .trim()
+    .toLowerCase();
+}
+
 function unfinished(
-  status: string
+  status: unknown
 ): boolean {
+  const normalized =
+    normalizeStatus(
+      status
+    );
+
   return (
-    status ===
+    normalized ===
       "assigned" ||
-    status ===
+    normalized ===
       "in_progress"
   );
 }
 
 function cancellable(
-  assignment:
-    Assignment
+  assignment: Assignment
 ): boolean {
   return (
-    assignment.status ===
+    normalizeStatus(
+      assignment.status
+    ) ===
       "assigned" &&
+    !assignment.hasStarted &&
     !assignment.currentSessionId
   );
 }
@@ -136,7 +195,9 @@ function fullName(
   learner:
     Learner | null
 ): string {
-  if (!learner) {
+  if (
+    !learner
+  ) {
     return "";
   }
 
@@ -152,7 +213,9 @@ function formatAssignedDate(
   value:
     Timestamp | null
 ): string {
-  if (!value) {
+  if (
+    !value
+  ) {
     return "Not recorded";
   }
 
@@ -179,6 +242,166 @@ function formatAssignedDate(
     );
 }
 
+function registrySections(
+  value: unknown
+): RegistrySection[] {
+  if (
+    !Array.isArray(
+      value
+    )
+  ) {
+    return [];
+  }
+
+  return value
+    .map(
+      (
+        raw
+      ): RegistrySection | null => {
+        if (
+          !raw ||
+          typeof raw !==
+            "object"
+        ) {
+          return null;
+        }
+
+        const data =
+          raw as Record<
+            string,
+            unknown
+          >;
+
+        if (
+          data.archived ===
+          true
+        ) {
+          return null;
+        }
+
+        const grade =
+          normalizeGrade(
+            data.grade
+          );
+
+        const name =
+          cleanSectionName(
+            String(
+              data.name ??
+                ""
+            )
+          );
+
+        const schoolYear =
+          String(
+            data.schoolYear ??
+              ""
+          ).trim();
+
+        if (
+          !grade ||
+          !name ||
+          !validSchoolYear(
+            schoolYear
+          )
+        ) {
+          return null;
+        }
+
+        return {
+          grade,
+
+          name,
+
+          schoolYear,
+
+          identity:
+            sectionIdentity(
+              schoolYear,
+              grade,
+              name
+            ),
+        };
+      }
+    )
+    .filter(
+      (
+        section
+      ): section is RegistrySection =>
+        section !==
+        null
+    );
+}
+
+function learnerMatchesSection(
+  learner: {
+    grade: unknown;
+    section: unknown;
+    schoolYear: unknown;
+  },
+  section: {
+    grade: SupportedGrade;
+    name: string;
+    schoolYear: string;
+  }
+): boolean {
+  const learnerGrade =
+    normalizeGrade(
+      learner.grade
+    );
+
+  const learnerSection =
+    cleanSectionName(
+      String(
+        learner.section ??
+          ""
+      )
+    );
+
+  const learnerYear =
+    String(
+      learner.schoolYear ??
+        ""
+    ).trim();
+
+  return (
+    learnerGrade ===
+      section.grade &&
+    learnerSection.toLowerCase() ===
+      cleanSectionName(
+        section.name
+      ).toLowerCase() &&
+    learnerYear ===
+      section.schoolYear
+  );
+}
+
+function activityMatchesGrade(
+  activityGrade: unknown,
+  learnerGrade:
+    SupportedGrade
+): boolean {
+  const normalizedActivityGrade =
+    normalizeGrade(
+      activityGrade
+    );
+
+  /*
+   * Keep legacy/missing-grade activities
+   * visible rather than inventing a grade.
+   */
+  return (
+    normalizedActivityGrade ===
+      null ||
+    normalizedActivityGrade ===
+      learnerGrade
+  );
+}
+
+/* =========================
+   PAGE
+   ========================= */
+
 function TeacherLearnerAssignmentsPage() {
   const navigate =
     useNavigate();
@@ -197,6 +420,14 @@ function TeacherLearnerAssignmentsPage() {
     useState<Learner | null>(
       null
     );
+
+  const [
+    sections,
+    setSections,
+  ] =
+    useState<
+      TeacherSection[]
+    >([]);
 
   const [
     activities,
@@ -254,8 +485,14 @@ function TeacherLearnerAssignmentsPage() {
       null
     );
 
+  /* =========================
+     LOAD
+     ========================= */
+
   useEffect(() => {
-    if (!learnerId) {
+    if (
+      !learnerId
+    ) {
       navigate(
         "/teacher/learners"
       );
@@ -275,14 +512,23 @@ function TeacherLearnerAssignmentsPage() {
       | (() => void)
       | undefined;
 
+    let unsubscribeSections:
+      | (() => void)
+      | undefined;
+
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
         (
           user
         ) => {
-          if (!user) {
-            navigate("/");
+          if (
+            !user
+          ) {
+            navigate(
+              "/"
+            );
+
             return;
           }
 
@@ -290,16 +536,20 @@ function TeacherLearnerAssignmentsPage() {
             true
           );
 
-          const learnerReference =
-            doc(
-              db,
-              "learners",
-              learnerId
-            );
+          setError(
+            ""
+          );
+
+          /* LEARNER */
 
           unsubscribeLearner =
             onSnapshot(
-              learnerReference,
+              doc(
+                db,
+                "learners",
+                learnerId
+              ),
+
               (
                 snapshot
               ) => {
@@ -309,8 +559,16 @@ function TeacherLearnerAssignmentsPage() {
                     .teacherId !==
                     user.uid
                 ) {
+                  setLearner(
+                    null
+                  );
+
                   setError(
                     "Learner is unavailable."
+                  );
+
+                  setLoading(
+                    false
                   );
 
                   return;
@@ -324,29 +582,85 @@ function TeacherLearnerAssignmentsPage() {
                     snapshot.id,
 
                   teacherId:
-                    data.teacherId ??
-                    "",
+                    String(
+                      data.teacherId ??
+                        ""
+                    ),
 
                   firstName:
-                    data.firstName ??
-                    "",
+                    String(
+                      data.firstName ??
+                        ""
+                    ),
 
                   lastName:
-                    data.lastName ??
-                    "",
+                    String(
+                      data.lastName ??
+                        ""
+                    ),
+
+                  grade:
+                    String(
+                      data.grade ??
+                        ""
+                    ),
+
+                  section:
+                    String(
+                      data.section ??
+                        ""
+                    ),
+
+                  schoolYear:
+                    String(
+                      data.schoolYear ??
+                        ""
+                    ),
 
                   status:
-                    data.status ??
-                    "active",
+                    String(
+                      data.status ??
+                        "active"
+                    ),
+
+                  sectionArchiveId:
+                    typeof data.sectionArchiveId ===
+                      "string" &&
+                    data.sectionArchiveId.trim()
+                      ? data.sectionArchiveId
+                      : null,
 
                   activeAssignmentId:
-                    data.activeAssignmentId ??
-                    null,
+                    typeof data.activeAssignmentId ===
+                      "string" &&
+                    data.activeAssignmentId.trim()
+                      ? data.activeAssignmentId
+                      : null,
 
                   activeSessionId:
-                    data.activeSessionId ??
-                    null,
+                    typeof data.activeSessionId ===
+                      "string" &&
+                    data.activeSessionId.trim()
+                      ? data.activeSessionId
+                      : null,
                 });
+
+                setLoading(
+                  false
+                );
+              },
+
+              (
+                snapshotError
+              ) => {
+                console.error(
+                  "Could not load learner:",
+                  snapshotError
+                );
+
+                setError(
+                  "Could not load learner."
+                );
 
                 setLoading(
                   false
@@ -354,22 +668,59 @@ function TeacherLearnerAssignmentsPage() {
               }
             );
 
-          const activitiesQuery =
-            query(
-              collection(
-                db,
-                "activities"
-              ),
-              where(
-                "teacherId",
-                "==",
-                user.uid
-              )
+          /* SECTIONS */
+
+          unsubscribeSections =
+            subscribeTeacherSections(
+              user.uid,
+
+              (
+                nextSections
+              ) => {
+                setSections(
+                  nextSections.filter(
+                    (
+                      section
+                    ) =>
+                      !section.archived &&
+                      validSchoolYear(
+                        section.schoolYear
+                      )
+                  )
+                );
+              },
+
+              (
+                sectionError
+              ) => {
+                console.error(
+                  "Could not load sections:",
+                  sectionError
+                );
+
+                setError(
+                  "Could not load registered sections."
+                );
+              }
             );
+
+          /* ACTIVITIES */
 
           unsubscribeActivities =
             onSnapshot(
-              activitiesQuery,
+              query(
+                collection(
+                  db,
+                  "activities"
+                ),
+
+                where(
+                  "teacherId",
+                  "==",
+                  user.uid
+                )
+              ),
+
               (
                 snapshot
               ) => {
@@ -387,26 +738,47 @@ function TeacherLearnerAssignmentsPage() {
                             activityDocument.id,
 
                           teacherId:
-                            data.teacherId ??
-                            "",
+                            String(
+                              data.teacherId ??
+                                ""
+                            ),
 
                           title:
-                            data.title ??
-                            "",
+                            String(
+                              data.title ??
+                                ""
+                            ),
 
                           topic:
-                            data.topic ??
-                            "",
+                            String(
+                              data.topic ??
+                                ""
+                            ),
+
+                          grade:
+                            String(
+                              data.grade ??
+                                ""
+                            ),
 
                           difficulty:
-                            data.difficulty ??
-                            "easy",
+                            String(
+                              data.difficulty ??
+                                "easy"
+                            ),
 
                           questionCount:
                             Number(
                               data.questionCount ??
                                 0
                             ),
+
+                          savedQuestionsCount:
+                            Array.isArray(
+                              data.savedQuestions
+                            )
+                              ? data.savedQuestions.length
+                              : 0,
 
                           minNumber:
                             Number(
@@ -421,8 +793,10 @@ function TeacherLearnerAssignmentsPage() {
                             ),
 
                           status:
-                            data.status ??
-                            "active",
+                            String(
+                              data.status ??
+                                "active"
+                            ),
 
                           libraryVisible:
                             data.libraryVisible !==
@@ -433,12 +807,16 @@ function TeacherLearnerAssignmentsPage() {
                             true,
 
                           recommendationHistoryId:
-                            data.recommendationHistoryId ??
-                            null,
+                            typeof data.recommendationHistoryId ===
+                              "string"
+                              ? data.recommendationHistoryId
+                              : null,
 
                           recommendationLearnerId:
-                            data.recommendationLearnerId ??
-                            null,
+                            typeof data.recommendationLearnerId ===
+                              "string"
+                              ? data.recommendationLearnerId
+                              : null,
                         };
                       }
                     )
@@ -446,39 +824,97 @@ function TeacherLearnerAssignmentsPage() {
                       (
                         activity
                       ) =>
-                        activity.status ===
+                        normalizeStatus(
+                          activity.status
+                        ) ===
                           "active" &&
                         activity.libraryVisible &&
-                        !activity.trashed
+                        !activity.trashed &&
+                        Number.isInteger(
+                          activity.questionCount
+                        ) &&
+                        activity.questionCount >=
+                          1 &&
+                        activity.questionCount <=
+                          100 &&
+                        activity.savedQuestionsCount >=
+                          activity.questionCount
+                    )
+                    .sort(
+                      (
+                        first,
+                        second
+                      ) => {
+                        const topicComparison =
+                          first.topic.localeCompare(
+                            second.topic,
+                            undefined,
+                            {
+                              sensitivity:
+                                "base",
+                            }
+                          );
+
+                        if (
+                          topicComparison !==
+                          0
+                        ) {
+                          return topicComparison;
+                        }
+
+                        return first.title.localeCompare(
+                          second.title,
+                          undefined,
+                          {
+                            sensitivity:
+                              "base",
+                          }
+                        );
+                      }
                     );
 
                 setActivities(
                   list
                 );
+              },
+
+              (
+                snapshotError
+              ) => {
+                console.error(
+                  "Could not load activities:",
+                  snapshotError
+                );
+
+                setError(
+                  "Could not load activities."
+                );
               }
             );
 
-          const assignmentsQuery =
-            query(
-              collection(
-                db,
-                "assignments"
-              ),
-              where(
-                "teacherId",
-                "==",
-                user.uid
-              ),
-              where(
-                "learnerId",
-                "==",
-                learnerId
-              )
-            );
+          /* ASSIGNMENTS */
 
           unsubscribeAssignments =
             onSnapshot(
-              assignmentsQuery,
+              query(
+                collection(
+                  db,
+                  "assignments"
+                ),
+
+                where(
+                  "teacherId",
+                  "==",
+                  user.uid
+                ),
+
+                where(
+                  "learnerId",
+                  "==",
+                  learnerId
+                )
+              ),
+
               (
                 snapshot
               ) => {
@@ -496,28 +932,40 @@ function TeacherLearnerAssignmentsPage() {
                             assignmentDocument.id,
 
                           teacherId:
-                            data.teacherId ??
-                            "",
+                            String(
+                              data.teacherId ??
+                                ""
+                            ),
 
                           learnerId:
-                            data.learnerId ??
-                            "",
+                            String(
+                              data.learnerId ??
+                                ""
+                            ),
 
                           activityId:
-                            data.activityId ??
-                            "",
+                            String(
+                              data.activityId ??
+                                ""
+                            ),
 
                           activityTitle:
-                            data.activityTitle ??
-                            "",
+                            String(
+                              data.activityTitle ??
+                                ""
+                            ),
 
                           topic:
-                            data.topic ??
-                            "",
+                            String(
+                              data.topic ??
+                                ""
+                            ),
 
                           difficulty:
-                            data.difficulty ??
-                            "easy",
+                            String(
+                              data.difficulty ??
+                                "easy"
+                            ),
 
                           totalQuestions:
                             data.totalQuestions ===
@@ -530,20 +978,31 @@ function TeacherLearnerAssignmentsPage() {
                                 ),
 
                           status:
-                            data.status ??
-                            "",
+                            String(
+                              data.status ??
+                                ""
+                            ),
+
+                          hasStarted:
+                            data.hasStarted ===
+                            true,
 
                           currentSessionId:
-                            data.currentSessionId ??
-                            null,
+                            typeof data.currentSessionId ===
+                              "string" &&
+                            data.currentSessionId.trim()
+                              ? data.currentSessionId
+                              : null,
 
                           assignedAt:
                             data.assignedAt ??
                             null,
 
                           recommendationHistoryId:
-                            data.recommendationHistoryId ??
-                            null,
+                            typeof data.recommendationHistoryId ===
+                              "string"
+                              ? data.recommendationHistoryId
+                              : null,
                         };
                       }
                     )
@@ -567,6 +1026,19 @@ function TeacherLearnerAssignmentsPage() {
                 setAssignments(
                   list
                 );
+              },
+
+              (
+                snapshotError
+              ) => {
+                console.error(
+                  "Could not load assignments:",
+                  snapshotError
+                );
+
+                setError(
+                  "Could not load assignments."
+                );
               }
             );
         }
@@ -578,11 +1050,58 @@ function TeacherLearnerAssignmentsPage() {
       unsubscribeLearner?.();
       unsubscribeActivities?.();
       unsubscribeAssignments?.();
+      unsubscribeSections?.();
     };
   }, [
     learnerId,
     navigate,
   ]);
+
+  /* =========================
+     ELIGIBILITY
+     ========================= */
+
+  const learnerSection =
+    useMemo(
+      () => {
+        if (
+          !learner
+        ) {
+          return null;
+        }
+
+        return (
+          sections.find(
+            (
+              section
+            ) =>
+              learnerMatchesSection(
+                learner,
+                section
+              )
+          ) ??
+          null
+        );
+      },
+      [
+        learner,
+        sections,
+      ]
+    );
+
+  const learnerEligible =
+    Boolean(
+      learner &&
+      normalizeStatus(
+        learner.status
+      ) ===
+        "active" &&
+      !learner.sectionArchiveId &&
+      validSchoolYear(
+        learner.schoolYear
+      ) &&
+      learnerSection
+    );
 
   const unfinishedAssignment =
     useMemo(
@@ -596,11 +1115,122 @@ function TeacherLearnerAssignmentsPage() {
             )
         ) ??
         null,
-      [assignments]
+      [
+        assignments,
+      ]
+    );
+
+  const availableActivities =
+    useMemo(
+      () => {
+        if (
+          !learner ||
+          !learnerEligible
+        ) {
+          return [];
+        }
+
+        const grade =
+          normalizeGrade(
+            learner.grade
+          );
+
+        if (
+          !grade
+        ) {
+          return [];
+        }
+
+        return activities.filter(
+          (
+            activity
+          ) => {
+            if (
+              !activityMatchesGrade(
+                activity.grade,
+                grade
+              )
+            ) {
+              return false;
+            }
+
+            if (
+              activity.recommendationHistoryId
+            ) {
+              return (
+                activity.recommendationLearnerId ===
+                learner.id
+              );
+            }
+
+            return true;
+          }
+        );
+      },
+      [
+        activities,
+        learner,
+        learnerEligible,
+      ]
+    );
+
+  const activityGroups =
+    useMemo(
+      () => {
+        const groups =
+          new Map<
+            string,
+            Activity[]
+          >();
+
+        availableActivities.forEach(
+          (
+            activity
+          ) => {
+            const topic =
+              activity.topic ||
+              "Other";
+
+            const current =
+              groups.get(
+                topic
+              ) ??
+              [];
+
+            current.push(
+              activity
+            );
+
+            groups.set(
+              topic,
+              current
+            );
+          }
+        );
+
+        return Array.from(
+          groups.entries()
+        ).sort(
+          (
+            [
+              first,
+            ],
+            [
+              second,
+            ]
+          ) =>
+            first.localeCompare(
+              second
+            )
+        );
+      },
+      [
+        availableActivities,
+      ]
     );
 
   const selectedActivity =
-    activities.find(
+    availableActivities.find(
       (
         activity
       ) =>
@@ -609,21 +1239,35 @@ function TeacherLearnerAssignmentsPage() {
     ) ??
     null;
 
+  /* =========================
+     ASSIGN
+     ========================= */
+
   const handleAssign =
     async () => {
       if (
         !learner ||
         !learnerId ||
-        !selectedActivity
+        !selectedActivity ||
+        !learnerEligible
       ) {
+        setError(
+          "This learner is not currently eligible for a new assignment."
+        );
+
         return;
       }
 
       const user =
         auth.currentUser;
 
-      if (!user) {
-        navigate("/");
+      if (
+        !user
+      ) {
+        navigate(
+          "/"
+        );
+
         return;
       }
 
@@ -631,7 +1275,17 @@ function TeacherLearnerAssignmentsPage() {
         unfinishedAssignment
       ) {
         setError(
-          `This learner already has an unfinished activity: ${unfinishedAssignment.activityTitle}. Finish it first.`
+          `This learner already has an unfinished activity: ${unfinishedAssignment.activityTitle}. Finish or cancel it first.`
+        );
+
+        return;
+      }
+
+      if (
+        learner.activeSessionId
+      ) {
+        setError(
+          "This learner currently has an active learning session."
         );
 
         return;
@@ -654,24 +1308,44 @@ function TeacherLearnerAssignmentsPage() {
             )
           );
 
+        const activityReference =
+          doc(
+            db,
+            "activities",
+            selectedActivity.id
+          );
+
+        const learnerReference =
+          doc(
+            db,
+            "learners",
+            learner.id
+          );
+
+        const registryReference =
+          doc(
+            db,
+            "teacherSections",
+            user.uid
+          );
+
         await runTransaction(
           db,
           async (
             transaction
           ) => {
-            const activityReference =
-              doc(
-                db,
-                "activities",
-                selectedActivity.id
+            if (
+              auth.currentUser?.uid !==
+              user.uid
+            ) {
+              throw new Error(
+                "Teacher account changed. Reopen this page."
               );
+            }
 
-            const learnerReference =
-              doc(
-                db,
-                "learners",
-                learner.id
-              );
+            /*
+             * READ CURRENT RECORDS
+             */
 
             const currentActivity =
               await transaction.get(
@@ -683,12 +1357,18 @@ function TeacherLearnerAssignmentsPage() {
                 learnerReference
               );
 
+            const currentRegistry =
+              await transaction.get(
+                registryReference
+              );
+
             if (
               !currentActivity.exists() ||
-              !currentLearner.exists()
+              !currentLearner.exists() ||
+              !currentRegistry.exists()
             ) {
               throw new Error(
-                "Activity or learner is no longer available."
+                "Activity, learner, or section information is no longer available."
               );
             }
 
@@ -698,53 +1378,307 @@ function TeacherLearnerAssignmentsPage() {
             const learnerData =
               currentLearner.data();
 
+            /*
+             * OWNERSHIP
+             */
+
             if (
-              activityData.teacherId !==
+              String(
+                activityData.teacherId ??
+                  ""
+              ) !==
                 user.uid ||
-              activityData.status !==
+              String(
+                learnerData.teacherId ??
+                  ""
+              ) !==
+                user.uid
+            ) {
+              throw new Error(
+                "Activity or learner ownership changed."
+              );
+            }
+
+            /*
+             * LEARNER PLACEMENT
+             */
+
+            if (
+              normalizeStatus(
+                learnerData.status
+              ) !==
+              "active"
+            ) {
+              throw new Error(
+                "Inactive learners cannot receive a new assignment."
+              );
+            }
+
+            if (
+              typeof learnerData.sectionArchiveId ===
+                "string" &&
+              learnerData.sectionArchiveId.trim()
+            ) {
+              throw new Error(
+                "Archived learners cannot receive a new assignment."
+              );
+            }
+
+            const learnerGrade =
+              normalizeGrade(
+                learnerData.grade
+              );
+
+            const learnerSectionName =
+              cleanSectionName(
+                String(
+                  learnerData.section ??
+                    ""
+                )
+              );
+
+            const learnerSchoolYear =
+              String(
+                learnerData.schoolYear ??
+                  ""
+              ).trim();
+
+            if (
+              !learnerGrade ||
+              !learnerSectionName ||
+              !validSchoolYear(
+                learnerSchoolYear
+              )
+            ) {
+              throw new Error(
+                "The learner's section placement is incomplete."
+              );
+            }
+
+            const currentSections =
+              registrySections(
+                currentRegistry.data()
+                  .sections
+              );
+
+            const placementIdentity =
+              sectionIdentity(
+                learnerSchoolYear,
+                learnerGrade,
+                learnerSectionName
+              );
+
+            const activePlacement =
+              currentSections.find(
+                (
+                  section
+                ) =>
+                  section.identity ===
+                  placementIdentity
+              );
+
+            if (
+              !activePlacement
+            ) {
+              throw new Error(
+                "The learner no longer belongs to an active registered section."
+              );
+            }
+
+            /*
+             * ACTIVITY
+             */
+
+            if (
+              normalizeStatus(
+                activityData.status
+              ) !==
                 "active" ||
               activityData.trashed ===
                 true ||
               activityData.libraryVisible ===
-                false ||
-              learnerData.teacherId !==
-                user.uid ||
-              learnerData.status !==
-                "active"
+                false
             ) {
               throw new Error(
-                "Activity or learner is no longer available."
+                "This activity is no longer available."
               );
             }
 
-            const previousId =
-              learnerData.activeAssignmentId;
+            const questionCount =
+              Number(
+                activityData.questionCount ??
+                  0
+              );
 
-            if (previousId) {
-              const previousReference =
-                doc(
-                  db,
-                  "assignments",
-                  previousId
-                );
+            const savedQuestions =
+              Array.isArray(
+                activityData.savedQuestions
+              )
+                ? activityData.savedQuestions
+                : [];
 
-              const previous =
-                await transaction.get(
-                  previousReference
+            if (
+              !Number.isInteger(
+                questionCount
+              ) ||
+              questionCount <
+                1 ||
+              questionCount >
+                100 ||
+              savedQuestions.length <
+                questionCount
+            ) {
+              throw new Error(
+                "The activity does not have a complete saved question set."
+              );
+            }
+
+            if (
+              !activityMatchesGrade(
+                activityData.grade,
+                learnerGrade
+              )
+            ) {
+              throw new Error(
+                "The activity grade does not match this learner."
+              );
+            }
+
+            /*
+             * ACTIVE ASSIGNMENT
+             */
+
+            const previousAssignmentId =
+              typeof learnerData.activeAssignmentId ===
+                "string" &&
+              learnerData.activeAssignmentId.trim()
+                ? learnerData.activeAssignmentId
+                : "";
+
+            const previousAssignment =
+              previousAssignmentId
+                ? await transaction.get(
+                    doc(
+                      db,
+                      "assignments",
+                      previousAssignmentId
+                    )
+                  )
+                : null;
+
+            if (
+              previousAssignment?.exists() &&
+              unfinished(
+                previousAssignment.data()
+                  .status
+              )
+            ) {
+              throw new Error(
+                "This learner already has an unfinished activity."
+              );
+            }
+
+            /*
+             * ACTIVE SESSION
+             */
+
+            const activeSessionId =
+              typeof learnerData.activeSessionId ===
+                "string" &&
+              learnerData.activeSessionId.trim()
+                ? learnerData.activeSessionId
+                : "";
+
+            const activeSession =
+              activeSessionId
+                ? await transaction.get(
+                    doc(
+                      db,
+                      "liveSessions",
+                      activeSessionId
+                    )
+                  )
+                : null;
+
+            if (
+              activeSession?.exists() &&
+              normalizeStatus(
+                activeSession.data()
+                  .status
+              ) ===
+                "active"
+            ) {
+              throw new Error(
+                "This learner currently has an active learning session."
+              );
+            }
+
+            /*
+             * RECOMMENDATION HISTORY
+             */
+
+            const recommendationHistoryId =
+              typeof activityData.recommendationHistoryId ===
+                "string" &&
+              activityData.recommendationHistoryId.trim()
+                ? activityData.recommendationHistoryId
+                : "";
+
+            const recommendationHistory =
+              recommendationHistoryId
+                ? await transaction.get(
+                    doc(
+                      db,
+                      "recommendations",
+                      learner.id,
+                      "history",
+                      recommendationHistoryId
+                    )
+                  )
+                : null;
+
+            if (
+              recommendationHistoryId
+            ) {
+              if (
+                String(
+                  activityData.recommendationLearnerId ??
+                    ""
+                ) !==
+                learner.id
+              ) {
+                throw new Error(
+                  "This recommended activity belongs to another learner."
                 );
+              }
 
               if (
-                previous.exists() &&
-                unfinished(
-                  previous.data()
-                    .status
+                !recommendationHistory?.exists() ||
+                String(
+                  recommendationHistory.data()
+                    .teacherId ??
+                    ""
+                ) !==
+                  user.uid ||
+                ![
+                  "approved",
+                  "adjusted",
+                ].includes(
+                  normalizeStatus(
+                    recommendationHistory.data()
+                      .status
+                  )
                 )
               ) {
                 throw new Error(
-                  "This learner already has an unfinished activity."
+                  "Approved recommendation history is unavailable."
                 );
               }
             }
+
+            /*
+             * ALL READS COMPLETE
+             */
 
             const assignmentData:
               Record<
@@ -758,22 +1692,37 @@ function TeacherLearnerAssignmentsPage() {
                   learner.id,
 
                 activityId:
-                  selectedActivity.id,
+                  currentActivity.id,
 
                 activityTitle:
-                  selectedActivity.title,
+                  String(
+                    activityData.title ??
+                      selectedActivity.title
+                  ),
 
                 topic:
-                  selectedActivity.topic,
+                  String(
+                    activityData.topic ??
+                      selectedActivity.topic
+                  ),
 
                 difficulty:
-                  selectedActivity.difficulty,
+                  String(
+                    activityData.difficulty ??
+                      selectedActivity.difficulty
+                  ),
 
                 minNumber:
-                  selectedActivity.minNumber,
+                  Number(
+                    activityData.minNumber ??
+                      selectedActivity.minNumber
+                  ),
 
                 maxNumber:
-                  selectedActivity.maxNumber,
+                  Number(
+                    activityData.maxNumber ??
+                      selectedActivity.maxNumber
+                  ),
 
                 status:
                   "assigned",
@@ -788,10 +1737,16 @@ function TeacherLearnerAssignmentsPage() {
                   null,
 
                 totalQuestions:
-                  selectedActivity.questionCount,
+                  questionCount,
 
                 masteryPercent:
                   null,
+
+                firstAttemptPercent:
+                  null,
+
+                assignmentSource:
+                  "individual",
 
                 assignedAt:
                   serverTimestamp(),
@@ -803,64 +1758,26 @@ function TeacherLearnerAssignmentsPage() {
                   serverTimestamp(),
               };
 
-            const source =
-              activityData.recommendationHistoryId;
-
             if (
-              typeof source ===
-                "string" &&
-              source
+              recommendationHistoryId
             ) {
-              if (
-                activityData.recommendationLearnerId !==
-                learner.id
-              ) {
-                throw new Error(
-                  "This recommended activity belongs to another learner."
-                );
-              }
-
-              const historyReference =
-                doc(
-                  db,
-                  "recommendations",
-                  learner.id,
-                  "history",
-                  source
-                );
-
-              const history =
-                await transaction.get(
-                  historyReference
-                );
-
-              if (
-                !history.exists() ||
-                history.data()
-                  .teacherId !==
-                  user.uid ||
-                ![
-                  "approved",
-                  "adjusted",
-                ].includes(
-                  history.data()
-                    .status
-                )
-              ) {
-                throw new Error(
-                  "Approved recommendation history is unavailable."
-                );
-              }
-
               assignmentData.recommendationHistoryId =
-                source;
+                recommendationHistoryId;
             }
+
+            transaction.set(
+              assignmentReference,
+              assignmentData
+            );
 
             transaction.update(
               learnerReference,
               {
                 activeAssignmentId:
                   assignmentReference.id,
+
+                updatedAt:
+                  serverTimestamp(),
               }
             );
 
@@ -871,12 +1788,10 @@ function TeacherLearnerAssignmentsPage() {
                   increment(
                     1
                   ),
-              }
-            );
 
-            transaction.set(
-              assignmentReference,
-              assignmentData
+                updatedAt:
+                  serverTimestamp(),
+              }
             );
           }
         );
@@ -909,6 +1824,10 @@ function TeacherLearnerAssignmentsPage() {
       }
     };
 
+  /* =========================
+     CANCEL
+     ========================= */
+
   const handleCancel =
     async (
       assignment:
@@ -919,14 +1838,23 @@ function TeacherLearnerAssignmentsPage() {
           assignment
         )
       ) {
+        setError(
+          "Only an assignment that has not started can be cancelled."
+        );
+
         return;
       }
 
       const user =
         auth.currentUser;
 
-      if (!user) {
-        navigate("/");
+      if (
+        !user
+      ) {
+        navigate(
+          "/"
+        );
+
         return;
       }
 
@@ -944,6 +1872,15 @@ function TeacherLearnerAssignmentsPage() {
           async (
             transaction
           ) => {
+            if (
+              auth.currentUser?.uid !==
+              user.uid
+            ) {
+              throw new Error(
+                "Teacher account changed. Reopen this page."
+              );
+            }
+
             const assignmentReference =
               doc(
                 db,
@@ -951,19 +1888,20 @@ function TeacherLearnerAssignmentsPage() {
                 assignment.id
               );
 
+            /*
+             * READ ASSIGNMENT
+             */
+
             const currentAssignment =
               await transaction.get(
                 assignmentReference
               );
 
             if (
-              !currentAssignment.exists() ||
-              currentAssignment.data()
-                .teacherId !==
-                user.uid
+              !currentAssignment.exists()
             ) {
               throw new Error(
-                "Assignment unavailable."
+                "Assignment is unavailable."
               );
             }
 
@@ -971,12 +1909,53 @@ function TeacherLearnerAssignmentsPage() {
               currentAssignment.data();
 
             if (
-              assignmentData.status !==
-                "assigned" ||
-              assignmentData.currentSessionId
+              String(
+                assignmentData.teacherId ??
+                  ""
+              ) !==
+                user.uid ||
+              String(
+                assignmentData.learnerId ??
+                  ""
+              ) !==
+                learnerId
             ) {
               throw new Error(
-                "Stop the live session before cancelling this assignment."
+                "Assignment ownership changed."
+              );
+            }
+
+            /*
+             * START GUARDS
+             */
+
+            if (
+              normalizeStatus(
+                assignmentData.status
+              ) !==
+              "assigned"
+            ) {
+              throw new Error(
+                "Only an assignment waiting to start can be cancelled."
+              );
+            }
+
+            if (
+              assignmentData.hasStarted ===
+              true
+            ) {
+              throw new Error(
+                "This assignment has already started and can no longer be cancelled here."
+              );
+            }
+
+            if (
+              typeof assignmentData.currentSessionId ===
+                "string" &&
+              assignmentData.currentSessionId.trim()
+            ) {
+              throw new Error(
+                "This assignment is connected to a learning session."
               );
             }
 
@@ -984,7 +1963,10 @@ function TeacherLearnerAssignmentsPage() {
               doc(
                 db,
                 "learners",
-                assignmentData.learnerId
+                String(
+                  assignmentData.learnerId ??
+                    ""
+                )
               );
 
             const currentLearner =
@@ -994,42 +1976,77 @@ function TeacherLearnerAssignmentsPage() {
 
             if (
               !currentLearner.exists() ||
-              currentLearner.data()
-                .teacherId !==
+              String(
+                currentLearner.data()
+                  .teacherId ??
+                  ""
+              ) !==
                 user.uid
             ) {
               throw new Error(
-                "Learner unavailable."
+                "Learner is unavailable."
               );
             }
 
-            const activeSessionId =
-              currentLearner.data()
-                .activeSessionId;
+            const learnerData =
+              currentLearner.data();
+
+            /*
+             * The assignment being cancelled
+             * must still be the learner's
+             * claimed unfinished work.
+             */
 
             if (
-              activeSessionId
+              String(
+                learnerData.activeAssignmentId ??
+                  ""
+              ) !==
+              assignment.id
             ) {
-              const session =
-                await transaction.get(
-                  doc(
-                    db,
-                    "liveSessions",
-                    activeSessionId
-                  )
-                );
-
-              if (
-                session.exists() &&
-                session.data()
-                  .status ===
-                  "active"
-              ) {
-                throw new Error(
-                  "Stop the live session first."
-                );
-              }
+              throw new Error(
+                "The learner's active assignment changed. Refresh this page."
+              );
             }
+
+            /*
+             * ACTIVE SESSION GUARD
+             */
+
+            const activeSessionId =
+              typeof learnerData.activeSessionId ===
+                "string" &&
+              learnerData.activeSessionId.trim()
+                ? learnerData.activeSessionId
+                : "";
+
+            const activeSession =
+              activeSessionId
+                ? await transaction.get(
+                    doc(
+                      db,
+                      "liveSessions",
+                      activeSessionId
+                    )
+                  )
+                : null;
+
+            if (
+              activeSession?.exists() &&
+              normalizeStatus(
+                activeSession.data()
+                  .status
+              ) ===
+                "active"
+            ) {
+              throw new Error(
+                "Stop the learner's live session before cancelling this assignment."
+              );
+            }
+
+            /*
+             * ALL READS COMPLETE
+             */
 
             transaction.update(
               assignmentReference,
@@ -1045,19 +2062,16 @@ function TeacherLearnerAssignmentsPage() {
               }
             );
 
-            if (
-              currentLearner.data()
-                .activeAssignmentId ===
-              assignment.id
-            ) {
-              transaction.update(
-                learnerReference,
-                {
-                  activeAssignmentId:
-                    null,
-                }
-              );
-            }
+            transaction.update(
+              learnerReference,
+              {
+                activeAssignmentId:
+                  null,
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
           }
         );
       } catch (
@@ -1080,6 +2094,10 @@ function TeacherLearnerAssignmentsPage() {
         );
       }
     };
+
+  /* =========================
+     UI
+     ========================= */
 
   return (
     <TeacherLayout>
@@ -1122,15 +2140,20 @@ function TeacherLearnerAssignmentsPage() {
           type="button"
           className="teacher-assign-button"
           disabled={
-            !learner ||
-            learner.status !==
-              "active" ||
+            !learnerEligible ||
             Boolean(
               unfinishedAssignment
+            ) ||
+            Boolean(
+              learner?.activeSessionId
             )
           }
           onClick={() => {
             setError(
+              ""
+            );
+
+            setSelectedActivityId(
               ""
             );
 
@@ -1161,6 +2184,17 @@ function TeacherLearnerAssignmentsPage() {
 
       {!loading &&
         learner &&
+        !learnerEligible && (
+          <div
+            className="teacher-assignments-error"
+            role="status"
+          >
+            This learner is not currently in an active registered school-year section. Update the learner or section before assigning new work.
+          </div>
+        )}
+
+      {!loading &&
+        learner &&
         unfinishedAssignment && (
           <section className="teacher-assignment-current">
 
@@ -1168,13 +2202,17 @@ function TeacherLearnerAssignmentsPage() {
 
               <span
                 className={
-                  unfinishedAssignment.status ===
+                  normalizeStatus(
+                    unfinishedAssignment.status
+                  ) ===
                   "in_progress"
                     ? "teacher-assignment-status progress"
                     : "teacher-assignment-status ready"
                 }
               >
-                {unfinishedAssignment.status ===
+                {normalizeStatus(
+                  unfinishedAssignment.status
+                ) ===
                 "in_progress"
                   ? "IN PROGRESS"
                   : "READY TO START"}
@@ -1217,8 +2255,7 @@ function TeacherLearnerAssignmentsPage() {
 
             {unfinishedAssignment.recommendationHistoryId && (
               <p className="teacher-assignment-recommendation">
-                From an approved
-                recommendation
+                From an approved recommendation
               </p>
             )}
 
@@ -1231,7 +2268,9 @@ function TeacherLearnerAssignmentsPage() {
 
             <div className="teacher-assignment-instruction">
 
-              {unfinishedAssignment.status ===
+              {normalizeStatus(
+                unfinishedAssignment.status
+              ) ===
               "assigned"
                 ? "Tap the learner's card on an available Smart Board to begin."
                 : "Learning now · follow along in Live Sessions."}
@@ -1261,6 +2300,18 @@ function TeacherLearnerAssignmentsPage() {
               </button>
             )}
 
+            {!cancellable(
+              unfinishedAssignment
+            ) &&
+              normalizeStatus(
+                unfinishedAssignment.status
+              ) ===
+                "assigned" && (
+              <div className="teacher-assignment-instruction">
+                This assignment has already started or is connected to a session and can no longer be cancelled from this screen.
+              </div>
+            )}
+
           </section>
         )}
 
@@ -1274,23 +2325,28 @@ function TeacherLearnerAssignmentsPage() {
             </h3>
 
             <p>
-              Ready for the next
-              activity. Assign one from
-              the teacher's activity
-              library.
+              {learnerEligible
+                ? "Ready for the next activity. Assign one from the teacher's activity library."
+                : "This learner must belong to an active registered section before receiving new work."}
             </p>
 
             <button
               type="button"
               disabled={
-                learner.status !==
-                "active"
-              }
-              onClick={() =>
-                setAssignDialogOpen(
-                  true
+                !learnerEligible ||
+                Boolean(
+                  learner.activeSessionId
                 )
               }
+              onClick={() => {
+                setSelectedActivityId(
+                  ""
+                );
+
+                setAssignDialogOpen(
+                  true
+                );
+              }}
             >
               Assign an Activity
             </button>
@@ -1298,7 +2354,9 @@ function TeacherLearnerAssignmentsPage() {
           </section>
         )}
 
-      {/* ASSIGN MODAL */}
+      {/* =========================
+          ASSIGN MODAL
+          ========================= */}
 
       {assignDialogOpen && (
         <div className="teacher-assignment-modal-backdrop">
@@ -1314,8 +2372,7 @@ function TeacherLearnerAssignmentsPage() {
             </h3>
 
             <p>
-              Choose an active activity
-              for{" "}
+              Choose an active activity for{" "}
               <strong>
                 {fullName(
                   learner
@@ -1323,6 +2380,36 @@ function TeacherLearnerAssignmentsPage() {
               </strong>
               .
             </p>
+
+            {learner &&
+              learnerSection && (
+              <div className="teacher-assignment-preview">
+
+                <strong>
+                  Current Class
+                </strong>
+
+                <span>
+                  {
+                    learner.schoolYear
+                  }
+                </span>
+
+                <span>
+                  Grade{" "}
+                  {
+                    learnerSection.grade
+                  }
+                </span>
+
+                <span>
+                  {
+                    learnerSection.name
+                  }
+                </span>
+
+              </div>
+            )}
 
             <label htmlFor="activity-select">
               ACTIVITY
@@ -1344,26 +2431,47 @@ function TeacherLearnerAssignmentsPage() {
                 )
               }
             >
+
               <option value="">
                 Select activity
               </option>
 
-              {activities.map(
+              {activityGroups.map(
                 (
-                  activity
+                  [
+                    topic,
+                    group,
+                  ]
                 ) => (
-                  <option
+                  <optgroup
                     key={
-                      activity.id
+                      topic
                     }
-                    value={
-                      activity.id
+                    label={
+                      topic
                     }
                   >
-                    {
-                      activity.title
-                    }
-                  </option>
+
+                    {group.map(
+                      (
+                        activity
+                      ) => (
+                        <option
+                          key={
+                            activity.id
+                          }
+                          value={
+                            activity.id
+                          }
+                        >
+                          {
+                            activity.title
+                          }
+                        </option>
+                      )
+                    )}
+
+                  </optgroup>
                 )
               )}
 
@@ -1411,11 +2519,10 @@ function TeacherLearnerAssignmentsPage() {
               </div>
             )}
 
-            {activities.length ===
+            {availableActivities.length ===
               0 && (
               <div className="teacher-assignment-no-activities">
-                No active activities are
-                available.
+                No compatible active activities are available for this learner.
               </div>
             )}
 
@@ -1445,7 +2552,8 @@ function TeacherLearnerAssignmentsPage() {
                 className="teacher-assignment-modal-confirm"
                 disabled={
                   assigning ||
-                  !selectedActivity
+                  !selectedActivity ||
+                  !learnerEligible
                 }
                 onClick={() => {
                   void handleAssign();

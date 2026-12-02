@@ -29,12 +29,12 @@ import TeacherLayout from "../components/TeacherLayout";
 import {
   createTeacherSection,
   deleteTeacherSection,
-  ensureSectionsFromExistingLearners,
-  gradeLabel,
   normalizeGrade,
-  normalizeSectionName,
   renameTeacherSection,
+  sectionContains,
+  setTeacherSectionArchived,
   subscribeTeacherSections,
+  validSchoolYear,
   type SupportedGrade,
   type TeacherSection,
 } from "../services/teacherSections";
@@ -45,11 +45,126 @@ interface LearnerSummary {
   id: string;
 
   grade:
-    SupportedGrade | null;
+    | SupportedGrade
+    | null;
 
   section: string;
+  schoolYear: string;
 
   status: string;
+
+  sectionArchiveId:
+    | string
+    | null;
+}
+
+interface SectionCounts {
+  total: number;
+  active: number;
+}
+
+type SectionView =
+  | "active"
+  | "archived";
+
+type ConfirmationKind =
+  | "archive"
+  | "restore"
+  | "delete";
+
+interface ConfirmationState {
+  kind:
+    ConfirmationKind;
+
+  section:
+    TeacherSection;
+
+  counts:
+    SectionCounts;
+}
+
+function suggestedSchoolYear(): string {
+  const year =
+    new Date().getFullYear();
+
+  return `${year}-${year + 1}`;
+}
+
+function schoolYearLabel(
+  schoolYear: string
+): string {
+  return schoolYear.trim() ||
+    "School year not set";
+}
+
+function pluralLearner(
+  count: number
+): string {
+  return count === 1
+    ? "learner"
+    : "learners";
+}
+
+function ArchiveIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M4 7h16" />
+
+      <path d="M6 7v12h12V7" />
+
+      <path d="M9 11h6" />
+
+      <path d="M5 3h14l1 4H4l1-4Z" />
+    </svg>
+  );
+}
+
+function RestoreIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+
+      <path d="M3 4v6h6" />
+
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18" />
+
+      <path d="M8 6V4h8v2" />
+
+      <path d="M19 6 18 20H6L5 6" />
+
+      <path d="M10 10v6" />
+
+      <path d="M14 10v6" />
+    </svg>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
 }
 
 function TeacherSectionsPage() {
@@ -68,9 +183,7 @@ function TeacherSectionsPage() {
   ] =
     useState<
       TeacherSection[]
-    >(
-      []
-    );
+    >([]);
 
   const [
     learners,
@@ -78,17 +191,35 @@ function TeacherSectionsPage() {
   ] =
     useState<
       LearnerSummary[]
-    >(
-      []
+    >([]);
+
+  const [
+    currentView,
+    setCurrentView,
+  ] =
+    useState<SectionView>(
+      "active"
+    );
+
+  /*
+   * =========================
+   * CREATE
+   * =========================
+   */
+
+  const [
+    createSchoolYear,
+    setCreateSchoolYear,
+  ] =
+    useState(
+      suggestedSchoolYear()
     );
 
   const [
     selectedGrade,
     setSelectedGrade,
   ] =
-    useState<
-      SupportedGrade
-    >(
+    useState<SupportedGrade>(
       "1"
     );
 
@@ -99,14 +230,24 @@ function TeacherSectionsPage() {
     useState("");
 
   const [
+    creating,
+    setCreating,
+  ] =
+    useState(false);
+
+  /*
+   * =========================
+   * EDIT
+   * =========================
+   */
+
+  const [
     editingId,
     setEditingId,
   ] =
     useState<
       string | null
-    >(
-      null
-    );
+    >(null);
 
   const [
     editingName,
@@ -115,20 +256,38 @@ function TeacherSectionsPage() {
     useState("");
 
   const [
+    editingSchoolYear,
+    setEditingSchoolYear,
+  ] =
+    useState("");
+
+  /*
+   * =========================
+   * DROPDOWN
+   * =========================
+   */
+
+  const [
+    yearMenuFor,
+    setYearMenuFor,
+  ] =
+    useState<
+      string | null
+    >(null);
+
+  /*
+   * =========================
+   * BUSY / MESSAGES
+   * =========================
+   */
+
+  const [
     busyId,
     setBusyId,
   ] =
     useState<
       string | null
-    >(
-      null
-    );
-
-  const [
-    creating,
-    setCreating,
-  ] =
-    useState(false);
+    >(null);
 
   const [
     loading,
@@ -148,97 +307,98 @@ function TeacherSectionsPage() {
   ] =
     useState("");
 
-  useEffect(
-    () => {
-      let unsubscribeSections:
-        | (() => void)
-        | undefined;
+  /*
+   * =========================
+   * CONFIRMATION MODAL
+   * =========================
+   */
 
-      let unsubscribeLearners:
-        | (() => void)
-        | undefined;
+  const [
+    confirmation,
+    setConfirmation,
+  ] =
+    useState<
+      ConfirmationState | null
+    >(null);
 
-      const unsubscribeAuth =
-        onAuthStateChanged(
-          auth,
-          async (
-            user
-          ) => {
-            if (
-              !user
-            ) {
-              navigate(
-                "/"
-              );
+  /*
+   * =========================
+   * LOAD
+   * =========================
+   */
 
-              return;
-            }
+  useEffect(() => {
+    let unsubscribeSections:
+      | (() => void)
+      | undefined;
 
-            setTeacherId(
-              user.uid
-            );
+    let unsubscribeLearners:
+      | (() => void)
+      | undefined;
 
-            setLoading(
+    const unsubscribeAuth =
+      onAuthStateChanged(
+        auth,
+        (
+          user
+        ) => {
+          if (!user) {
+            navigate("/");
+
+            return;
+          }
+
+          setTeacherId(
+            user.uid
+          );
+
+          setLoading(
+            true
+          );
+
+          setError("");
+
+          /*
+           * Include archived sections.
+           */
+          unsubscribeSections =
+            subscribeTeacherSections(
+              user.uid,
+
+              (
+                nextSections
+              ) => {
+                setSections(
+                  nextSections
+                );
+
+                setLoading(
+                  false
+                );
+              },
+
+              (
+                sectionError
+              ) => {
+                console.error(
+                  "Could not load sections:",
+                  sectionError
+                );
+
+                setError(
+                  "Could not load sections."
+                );
+
+                setLoading(
+                  false
+                );
+              },
+
               true
             );
 
-            setError(
-              ""
-            );
-
-            /*
-             * Adds section metadata for
-             * existing Grade 1 / Grade 2
-             * learner sections.
-             *
-             * Existing learner documents
-             * are not changed.
-             */
-            try {
-              await ensureSectionsFromExistingLearners(
-                user.uid
-              );
-            } catch (
-              bootstrapError
-            ) {
-              console.error(
-                "Could not prepare existing sections:",
-                bootstrapError
-              );
-
-              setError(
-                "Sections could not be prepared. Firestore access may need to be updated."
-              );
-            }
-
-            unsubscribeSections =
-              subscribeTeacherSections(
-                user.uid,
-
-                (
-                  nextSections
-                ) => {
-                  setSections(
-                    nextSections
-                  );
-
-                  setLoading(
-                    false
-                  );
-                },
-
-                () => {
-                  setError(
-                    "Could not load sections."
-                  );
-
-                  setLoading(
-                    false
-                  );
-                }
-              );
-
-            const learnersQuery =
+          unsubscribeLearners =
+            onSnapshot(
               query(
                 collection(
                   db,
@@ -250,184 +410,327 @@ function TeacherSectionsPage() {
                   "==",
                   user.uid
                 )
-              );
+              ),
 
-            unsubscribeLearners =
-              onSnapshot(
-                learnersQuery,
-                (
-                  snapshot
-                ) => {
-                  const nextLearners =
-                    snapshot.docs.map(
-                      (
-                        learnerDocument
-                      ): LearnerSummary => {
-                        const data =
-                          learnerDocument.data();
+              (
+                snapshot
+              ) => {
+                setLearners(
+                  snapshot.docs.map(
+                    (
+                      learnerDocument
+                    ): LearnerSummary => {
+                      const data =
+                        learnerDocument.data();
 
-                        return {
-                          id:
-                            learnerDocument.id,
+                      return {
+                        id:
+                          learnerDocument.id,
 
-                          grade:
-                            normalizeGrade(
-                              data.grade
-                            ),
+                        grade:
+                          normalizeGrade(
+                            data.grade
+                          ),
 
-                          section:
-                            String(
-                              data.section ??
-                                ""
-                            ),
+                        section:
+                          String(
+                            data.section ??
+                              ""
+                          ),
 
-                          status:
-                            String(
-                              data.status ??
-                                "active"
-                            ),
-                        };
-                      }
-                    );
+                        schoolYear:
+                          String(
+                            data.schoolYear ??
+                              ""
+                          ),
 
-                  setLearners(
-                    nextLearners
-                  );
-                },
-                (
+                        status:
+                          String(
+                            data.status ??
+                              "active"
+                          ),
+
+                        sectionArchiveId:
+                          typeof data.sectionArchiveId ===
+                            "string" &&
+                          data.sectionArchiveId.trim()
+                            ? data.sectionArchiveId
+                            : null,
+                      };
+                    }
+                  )
+                );
+              },
+
+              (
+                learnerError
+              ) => {
+                console.error(
+                  "Could not load learners for sections:",
                   learnerError
-                ) => {
-                  console.error(
-                    "Could not load learners for sections:",
-                    learnerError
-                  );
-                }
+                );
+              }
+            );
+        }
+      );
+
+    return () => {
+      unsubscribeAuth();
+
+      unsubscribeSections?.();
+
+      unsubscribeLearners?.();
+    };
+  }, [
+    navigate,
+  ]);
+
+  /*
+   * =========================
+   * SCHOOL YEAR OPTIONS
+   * =========================
+   */
+
+  const schoolYearOptions =
+    useMemo(
+      () => {
+        const current =
+          new Date().getFullYear();
+
+        const values =
+          new Set<string>();
+
+        [
+          `${current - 1}-${current}`,
+          `${current}-${current + 1}`,
+          `${current + 1}-${current + 2}`,
+          `${current + 2}-${current + 3}`,
+        ].forEach(
+          (
+            value
+          ) =>
+            values.add(
+              value
+            )
+        );
+
+        sections.forEach(
+          (
+            section
+          ) => {
+            if (
+              validSchoolYear(
+                section.schoolYear
+              )
+            ) {
+              values.add(
+                section.schoolYear
               );
+            }
           }
         );
 
-      return () => {
-        unsubscribeAuth();
+        return Array.from(
+          values
+        ).sort(
+          (
+            first,
+            second
+          ) =>
+            second.localeCompare(
+              first
+            )
+        );
+      },
+      [
+        sections,
+      ]
+    );
 
-        unsubscribeSections?.();
+  /*
+   * =========================
+   * SECTION GROUPS
+   * =========================
+   */
 
-        unsubscribeLearners?.();
-      };
-    },
-    [
-      navigate,
-    ]
-  );
-
-  const gradeOneSections =
+  const activeSections =
     useMemo(
       () =>
         sections.filter(
           (
             section
           ) =>
-            section.grade ===
-            "1"
+            !section.archived
         ),
       [
         sections,
       ]
     );
 
-  const gradeTwoSections =
+  const archivedSections =
     useMemo(
       () =>
         sections.filter(
           (
             section
           ) =>
-            section.grade ===
-            "2"
+            section.archived
         ),
       [
         sections,
       ]
     );
 
-  const learnerCounts =
+  const visibleSections =
+    currentView ===
+    "active"
+      ? activeSections
+      : archivedSections;
+
+  const groupedSections =
     useMemo(
       () => {
-        const counts =
+        const groups =
           new Map<
             string,
-            {
-              total: number;
-              active: number;
-            }
+            TeacherSection[]
           >();
 
-        learners.forEach(
+        visibleSections.forEach(
           (
-            learner
+            section
           ) => {
-            if (
-              !learner.grade ||
-              !learner.section.trim()
-            ) {
-              return;
-            }
-
             const key =
-              `${learner.grade}::${normalizeSectionName(
-                learner.section
-              )}`;
+              section.schoolYear ??
+              "";
 
-            const current =
-              counts.get(
+            const group =
+              groups.get(
                 key
-              ) ?? {
-                total: 0,
-                active: 0,
-              };
+              ) ??
+              [];
 
-            current.total +=
-              1;
+            group.push(
+              section
+            );
 
-            if (
-              learner.status ===
-              "active"
-            ) {
-              current.active +=
-                1;
-            }
-
-            counts.set(
+            groups.set(
               key,
-              current
+              group
             );
           }
         );
 
-        return counts;
+        return Array.from(
+          groups.entries()
+        ).sort(
+          (
+            [
+              firstYear,
+            ],
+            [
+              secondYear,
+            ]
+          ) => {
+            if (
+              !firstYear &&
+              secondYear
+            ) {
+              return 1;
+            }
+
+            if (
+              firstYear &&
+              !secondYear
+            ) {
+              return -1;
+            }
+
+            return secondYear.localeCompare(
+              firstYear
+            );
+          }
+        );
       },
       [
-        learners,
+        visibleSections,
       ]
     );
+
+  /*
+   * =========================
+   * COUNTS
+   * =========================
+   */
 
   const getCounts = (
     section:
       TeacherSection
-  ) => {
-    const key =
-      `${section.grade}::${normalizeSectionName(
-        section.name
-      )}`;
+  ): SectionCounts => {
+    if (
+      section.archived
+    ) {
+      const archivedIds =
+        new Set(
+          section.archivedLearnerIds
+        );
 
-    return (
-      learnerCounts.get(
-        key
-      ) ?? {
-        total: 0,
-        active: 0,
-      }
-    );
+      const archivedMembers =
+        learners.filter(
+          (
+            learner
+          ) =>
+            learner.sectionArchiveId ===
+              section.identity ||
+            archivedIds.has(
+              learner.id
+            )
+        );
+
+      return {
+        total:
+          archivedMembers.length,
+
+        active:
+          0,
+      };
+    }
+
+    const members =
+      learners.filter(
+        (
+          learner
+        ) =>
+          sectionContains(
+            section,
+            learner.grade ??
+              "",
+            learner.section,
+            learner.schoolYear
+          ) &&
+          !learner.sectionArchiveId
+      );
+
+    return {
+      total:
+        members.length,
+
+      active:
+        members.filter(
+          (
+            learner
+          ) =>
+            learner.status ===
+            "active"
+        ).length,
+    };
   };
+
+  /*
+   * =========================
+   * CREATE
+   * =========================
+   */
 
   const handleCreate =
     async () => {
@@ -437,33 +740,56 @@ function TeacherSectionsPage() {
         return;
       }
 
+      const cleanName =
+        sectionName.trim();
+
+      const cleanYear =
+        createSchoolYear.trim();
+
+      if (!cleanName) {
+        setError(
+          "Enter a section name."
+        );
+
+        return;
+      }
+
+      if (
+        !validSchoolYear(
+          cleanYear
+        )
+      ) {
+        setError(
+          "Use a valid school year such as 2026-2027."
+        );
+
+        return;
+      }
+
       try {
         setCreating(
           true
         );
 
-        setError(
-          ""
-        );
+        setError("");
 
-        setSuccess(
-          ""
-        );
+        setSuccess("");
 
         await createTeacherSection(
           teacherId,
           selectedGrade,
-          sectionName
+          cleanName,
+          cleanYear
         );
 
-        setSectionName(
-          ""
+        setSectionName("");
+
+        setYearMenuFor(
+          null
         );
 
         setSuccess(
-          `${gradeLabel(
-            selectedGrade
-          )} section created successfully.`
+          `Grade ${selectedGrade} - ${cleanName} created for ${cleanYear}.`
         );
       } catch (
         createError
@@ -486,7 +812,13 @@ function TeacherSectionsPage() {
       }
     };
 
-  const startRename = (
+  /*
+   * =========================
+   * EDIT
+   * =========================
+   */
+
+  const startEdit = (
     section:
       TeacherSection
   ) => {
@@ -498,27 +830,35 @@ function TeacherSectionsPage() {
       section.name
     );
 
-    setError(
-      ""
+    setEditingSchoolYear(
+      section.schoolYear
     );
 
-    setSuccess(
-      ""
+    setYearMenuFor(
+      null
     );
+
+    setError("");
+
+    setSuccess("");
   };
 
-  const cancelRename =
+  const cancelEdit =
     () => {
       setEditingId(
         null
       );
 
-      setEditingName(
-        ""
+      setEditingName("");
+
+      setEditingSchoolYear("");
+
+      setYearMenuFor(
+        null
       );
     };
 
-  const handleRename =
+  const handleEdit =
     async (
       section:
         TeacherSection
@@ -529,58 +869,72 @@ function TeacherSectionsPage() {
         return;
       }
 
+      const cleanName =
+        editingName.trim();
+
+      const cleanYear =
+        editingSchoolYear.trim();
+
+      if (!cleanName) {
+        setError(
+          "Enter a section name."
+        );
+
+        return;
+      }
+
+      if (
+        !validSchoolYear(
+          cleanYear
+        )
+      ) {
+        setError(
+          "Use a valid school year such as 2026-2027."
+        );
+
+        return;
+      }
+
       try {
         setBusyId(
           section.id
         );
 
-        setError(
-          ""
-        );
+        setError("");
 
-        setSuccess(
-          ""
-        );
+        setSuccess("");
 
         const updatedLearners =
           await renameTeacherSection(
             teacherId,
             section.id,
-            editingName
+            cleanName,
+            cleanYear
           );
 
-        setEditingId(
-          null
-        );
-
-        setEditingName(
-          ""
-        );
+        cancelEdit();
 
         setSuccess(
           updatedLearners >
           0
-            ? `Section renamed. ${updatedLearners} learner${
-                updatedLearners ===
-                1
-                  ? ""
-                  : "s"
-              } updated.`
-            : "Section renamed successfully."
+            ? `Section updated. ${updatedLearners} ${pluralLearner(
+                updatedLearners
+              )} updated.`
+            : "Section updated successfully."
         );
       } catch (
-        renameError
+        editError
       ) {
         console.error(
-          "Could not rename section:",
-          renameError
+          "Could not update section:",
+          editError
         );
 
         setError(
-          renameError instanceof
+          editError instanceof
           Error
-            ? renameError.message
-            : "Could not rename section."
+            ? editError.message
+            : "Could not update section."
         );
       } finally {
         setBusyId(
@@ -589,85 +943,165 @@ function TeacherSectionsPage() {
       }
     };
 
-  const handleDelete =
-    async (
-      section:
-        TeacherSection
-    ) => {
-      if (
-        !teacherId
-      ) {
-        return;
-      }
+  /*
+   * =========================
+   * CONFIRMATIONS
+   * =========================
+   */
 
-      const counts =
-        getCounts(
-          section
-        );
+  const openConfirmation = (
+    kind:
+      ConfirmationKind,
+    section:
+      TeacherSection
+  ) => {
+    const counts =
+      getCounts(
+        section
+      );
 
-      if (
-        counts.total >
+    if (
+      kind ===
+        "delete" &&
+      counts.total >
         0
-      ) {
-        setError(
-          `${section.name} cannot be deleted because it still contains ${counts.total} learner${
-            counts.total ===
-            1
-              ? ""
-              : "s"
-          }.`
-        );
+    ) {
+      setError(
+        `${section.name} cannot be deleted because it still contains ${counts.total} ${pluralLearner(
+          counts.total
+        )}.`
+      );
 
-        return;
-      }
+      return;
+    }
 
-      const confirmed =
-        window.confirm(
-          `Delete ${gradeLabel(
-            section.grade
-          )} - ${section.name}?\n\nThis section has no learners and can be safely removed.`
-        );
+    setError("");
 
+    setSuccess("");
+
+    setConfirmation({
+      kind,
+      section,
+      counts,
+    });
+  };
+
+  const closeConfirmation =
+    () => {
       if (
-        !confirmed
+        confirmation &&
+        busyId ===
+          confirmation.section.id
       ) {
         return;
       }
+
+      setConfirmation(
+        null
+      );
+    };
+
+  const executeConfirmation =
+    async () => {
+      if (
+        !teacherId ||
+        !confirmation
+      ) {
+        return;
+      }
+
+      const {
+        kind,
+        section,
+      } =
+        confirmation;
 
       try {
         setBusyId(
           section.id
         );
 
-        setError(
-          ""
+        setError("");
+
+        setSuccess("");
+
+        if (
+          kind ===
+          "delete"
+        ) {
+          await deleteTeacherSection(
+            teacherId,
+            section.id
+          );
+
+          setSuccess(
+            "Section deleted successfully."
+          );
+        }
+
+        if (
+          kind ===
+          "archive"
+        ) {
+          const affected =
+            await setTeacherSectionArchived(
+              teacherId,
+              section.id,
+              true
+            );
+
+          setSuccess(
+            affected >
+            0
+              ? `Section archived. ${affected} ${pluralLearner(
+                  affected
+                )} archived.`
+              : "Section archived successfully."
+          );
+        }
+
+        if (
+          kind ===
+          "restore"
+        ) {
+          const restored =
+            await setTeacherSectionArchived(
+              teacherId,
+              section.id,
+              false
+            );
+
+          setSuccess(
+            `Restore complete. ${restored} ${pluralLearner(
+              restored
+            )} restored.`
+          );
+        }
+
+        setConfirmation(
+          null
         );
 
-        setSuccess(
-          ""
-        );
-
-        await deleteTeacherSection(
-          teacherId,
-          section.id
-        );
-
-        setSuccess(
-          "Section deleted successfully."
+        setEditingId(
+          null
         );
       } catch (
-        deleteError
+        actionError
       ) {
         console.error(
-          "Could not delete section:",
-          deleteError
+          "Could not update section:",
+          actionError
         );
 
         setError(
-          deleteError instanceof
+          actionError instanceof
           Error
-            ? deleteError.message
-            : "Could not delete section."
+            ? actionError.message
+            : "Could not update section."
+        );
+
+        setConfirmation(
+          null
         );
       } finally {
         setBusyId(
@@ -676,257 +1110,472 @@ function TeacherSectionsPage() {
       }
     };
 
-  const renderSectionList = (
-    grade:
-      SupportedGrade,
-    gradeSections:
-      TeacherSection[]
-  ) => (
-    <section className="teacher-sections-grade-card">
+  /*
+   * =========================
+   * SCHOOL YEAR CONTROL
+   * =========================
+   */
 
-      <div className="teacher-sections-grade-heading">
+  const renderSchoolYearControl = (
+    controlId: string,
+    value: string,
+    onChange: (
+      value: string
+    ) => void,
+    disabled = false
+  ) => {
+    const open =
+      yearMenuFor ===
+      controlId;
 
-        <div>
+    return (
+      <div className="teacher-sections-year-combo">
 
-          <span>
-            {gradeLabel(
-              grade
-            ).toUpperCase()}
-          </span>
-
-          <h3>
-            {gradeLabel(
-              grade
-            )} Sections
-          </h3>
-
-        </div>
-
-        <strong>
-          {
-            gradeSections.length
-          }{" "}
-          {
-            gradeSections.length ===
-            1
-              ? "section"
-              : "sections"
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="2026-2027"
+          maxLength={
+            9
           }
-        </strong>
+          value={
+            value
+          }
+          disabled={
+            disabled
+          }
+          onFocus={() =>
+            setYearMenuFor(
+              controlId
+            )
+          }
+          onChange={(
+            event
+          ) => {
+            onChange(
+              event.target.value
+            );
+
+            setYearMenuFor(
+              controlId
+            );
+          }}
+        />
+
+        <button
+          type="button"
+          className="teacher-sections-year-toggle"
+          aria-label="Show school year options"
+          aria-expanded={
+            open
+          }
+          disabled={
+            disabled
+          }
+          onMouseDown={(
+            event
+          ) =>
+            event.preventDefault()
+          }
+          onClick={() =>
+            setYearMenuFor(
+              open
+                ? null
+                : controlId
+            )
+          }
+        >
+          <ChevronIcon />
+        </button>
+
+        {open && (
+          <div className="teacher-sections-year-menu">
+
+            <span>
+              SCHOOL YEAR OPTIONS
+            </span>
+
+            {schoolYearOptions.map(
+              (
+                schoolYear
+              ) => (
+                <button
+                  key={
+                    schoolYear
+                  }
+                  type="button"
+                  className={
+                    value ===
+                    schoolYear
+                      ? "selected"
+                      : ""
+                  }
+                  onMouseDown={(
+                    event
+                  ) =>
+                    event.preventDefault()
+                  }
+                  onClick={() => {
+                    onChange(
+                      schoolYear
+                    );
+
+                    setYearMenuFor(
+                      null
+                    );
+                  }}
+                >
+                  {schoolYear}
+
+                  {value ===
+                    schoolYear && (
+                    <strong>
+                      ✓
+                    </strong>
+                  )}
+
+                </button>
+              )
+            )}
+
+            <p>
+              You can also type a different valid year.
+            </p>
+
+          </div>
+        )}
 
       </div>
+    );
+  };
 
-      {gradeSections.length ===
-        0 ? (
-        <div className="teacher-sections-empty">
+  /*
+   * =========================
+   * GRADE CARD
+   * =========================
+   */
+
+  const renderGradeCard = (
+    grade:
+      SupportedGrade,
+    yearSections:
+      TeacherSection[]
+  ) => {
+    const gradeSections =
+      yearSections.filter(
+        (
+          section
+        ) =>
+          section.grade ===
+          grade
+      );
+
+    return (
+      <section className="teacher-sections-grade-card">
+
+        <div className="teacher-sections-grade-heading">
+
+          <div>
+
+            <span>
+              GRADE {grade}
+            </span>
+
+            <h3>
+              Grade {grade} Sections
+            </h3>
+
+          </div>
 
           <strong>
-            No sections yet
+            {
+              gradeSections.length
+            }{" "}
+            {
+              gradeSections.length ===
+              1
+                ? "section"
+                : "sections"
+            }
           </strong>
 
-          <p>
-            Create a section for{" "}
-            {gradeLabel(
-              grade
-            )}.
-          </p>
-
         </div>
-      ) : (
-        <div className="teacher-sections-list">
 
-          {gradeSections.map(
-            (
-              section
-            ) => {
-              const counts =
-                getCounts(
-                  section
-                );
+        {gradeSections.length ===
+          0 ? (
+          <div className="teacher-sections-empty">
 
-              const editing =
-                editingId ===
-                section.id;
+            <strong>
+              No sections
+            </strong>
 
-              const busy =
-                busyId ===
-                section.id;
+            <p>
+              No{" "}
+              {currentView ===
+              "active"
+                ? "active"
+                : "archived"}{" "}
+              Grade {grade} sections in this school year.
+            </p>
 
-              return (
-                <article
-                  key={
-                    section.id
-                  }
-                  className="teacher-section-row"
-                >
+          </div>
+        ) : (
+          <div className="teacher-sections-list">
 
-                  <div className="teacher-section-main">
+            {gradeSections.map(
+              (
+                section
+              ) => {
+                const counts =
+                  getCounts(
+                    section
+                  );
 
-                    {editing ? (
-                      <input
-                        className="teacher-section-rename-input"
-                        type="text"
-                        maxLength={
-                          50
-                        }
-                        value={
-                          editingName
-                        }
-                        autoFocus
-                        disabled={
-                          busy
-                        }
-                        onChange={(
-                          event
-                        ) =>
-                          setEditingName(
-                            event.target.value
-                          )
-                        }
-                        onKeyDown={(
-                          event
-                        ) => {
-                          if (
-                            event.key ===
-                            "Enter"
-                          ) {
-                            void handleRename(
-                              section
-                            );
-                          }
+                const editing =
+                  editingId ===
+                  section.id;
 
-                          if (
-                            event.key ===
-                            "Escape"
-                          ) {
-                            cancelRename();
-                          }
-                        }}
-                      />
-                    ) : (
-                      <>
+                const busy =
+                  busyId ===
+                  section.id;
 
-                        <strong>
-                          {
-                            section.name
-                          }
-                        </strong>
+                return (
+                  <article
+                    key={
+                      section.id
+                    }
+                    className="teacher-section-row"
+                  >
 
-                        <span>
-                          {
-                            counts.active
-                          }{" "}
-                          active{" "}
-                          {
-                            counts.active ===
-                            1
-                              ? "learner"
-                              : "learners"
-                          }
+                    <div className="teacher-section-main">
 
-                          {counts.total !==
-                            counts.active &&
-                            ` · ${counts.total} total`}
-                        </span>
+                      {editing ? (
+                        <div className="teacher-section-edit-grid">
 
-                      </>
-                    )}
+                          <div className="teacher-sections-field">
 
-                  </div>
+                            <label>
+                              SECTION NAME
+                            </label>
 
-                  <div className="teacher-section-actions">
+                            <input
+                              type="text"
+                              maxLength={
+                                100
+                              }
+                              value={
+                                editingName
+                              }
+                              disabled={
+                                busy
+                              }
+                              autoFocus
+                              onChange={(
+                                event
+                              ) =>
+                                setEditingName(
+                                  event.target.value
+                                )
+                              }
+                            />
 
-                    {editing ? (
-                      <>
+                          </div>
 
+                          <div className="teacher-sections-field">
+
+                            <label>
+                              SCHOOL YEAR
+                            </label>
+
+                            {renderSchoolYearControl(
+                              `edit-${section.id}`,
+                              editingSchoolYear,
+                              setEditingSchoolYear,
+                              busy
+                            )}
+
+                          </div>
+
+                        </div>
+                      ) : (
+                        <>
+
+                          <strong>
+                            {
+                              section.name
+                            }
+                          </strong>
+
+                          <span>
+                            {section.archived ? (
+                              <>
+                                {
+                                  counts.total
+                                }{" "}
+                                archived{" "}
+                                {pluralLearner(
+                                  counts.total
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                {
+                                  counts.active
+                                }{" "}
+                                active{" "}
+                                {pluralLearner(
+                                  counts.active
+                                )}
+
+                                {counts.total !==
+                                  counts.active &&
+                                  ` · ${counts.total} total`}
+                              </>
+                            )}
+                          </span>
+
+                        </>
+                      )}
+
+                    </div>
+
+                    <div className="teacher-section-actions">
+
+                      {editing ? (
+                        <>
+
+                          <button
+                            type="button"
+                            className="teacher-section-action secondary"
+                            disabled={
+                              busy
+                            }
+                            onClick={
+                              cancelEdit
+                            }
+                          >
+                            Cancel
+                          </button>
+
+                          <button
+                            type="button"
+                            className="teacher-section-action primary"
+                            disabled={
+                              busy ||
+                              !editingName.trim() ||
+                              !validSchoolYear(
+                                editingSchoolYear.trim()
+                              )
+                            }
+                            onClick={() => {
+                              void handleEdit(
+                                section
+                              );
+                            }}
+                          >
+                            {busy
+                              ? "Saving..."
+                              : "Save"}
+                          </button>
+
+                        </>
+                      ) : section.archived ? (
                         <button
                           type="button"
-                          className="teacher-section-action secondary"
-                          disabled={
-                            busy
-                          }
-                          onClick={
-                            cancelRename
-                          }
-                        >
-                          Cancel
-                        </button>
-
-                        <button
-                          type="button"
-                          className="teacher-section-action primary"
-                          disabled={
-                            busy ||
-                            !editingName.trim()
-                          }
-                          onClick={() => {
-                            void handleRename(
-                              section
-                            );
-                          }}
-                        >
-                          {busy
-                            ? "Saving..."
-                            : "Save"}
-                        </button>
-
-                      </>
-                    ) : (
-                      <>
-
-                        <button
-                          type="button"
-                          className="teacher-section-action secondary"
+                          className="teacher-section-action restore"
                           disabled={
                             busy
                           }
                           onClick={() =>
-                            startRename(
+                            openConfirmation(
+                              "restore",
                               section
                             )
                           }
                         >
-                          Rename
+                          Restore
                         </button>
+                      ) : (
+                        <>
 
-                        <button
-                          type="button"
-                          className="teacher-section-action danger"
-                          disabled={
-                            busy ||
-                            counts.total >
+                          <button
+                            type="button"
+                            className="teacher-section-action secondary"
+                            disabled={
+                              busy
+                            }
+                            onClick={() =>
+                              startEdit(
+                                section
+                              )
+                            }
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            className="teacher-section-action archive"
+                            disabled={
+                              busy
+                            }
+                            onClick={() =>
+                              openConfirmation(
+                                "archive",
+                                section
+                              )
+                            }
+                          >
+                            Archive
+                          </button>
+
+                          <button
+                            type="button"
+                            className="teacher-section-action danger"
+                            disabled={
+                              busy ||
+                              counts.total >
+                                0
+                            }
+                            title={
+                              counts.total >
                               0
-                          }
-                          title={
-                            counts.total >
-                            0
-                              ? "Move learners out of this section before deleting it."
-                              : "Delete section"
-                          }
-                          onClick={() => {
-                            void handleDelete(
-                              section
-                            );
-                          }}
-                        >
-                          Delete
-                        </button>
+                                ? "Move all learners out before deleting this section."
+                                : "Delete section"
+                            }
+                            onClick={() =>
+                              openConfirmation(
+                                "delete",
+                                section
+                              )
+                            }
+                          >
+                            Delete
+                          </button>
 
-                      </>
-                    )}
+                        </>
+                      )}
 
-                  </div>
+                    </div>
 
-                </article>
-              );
-            }
-          )}
+                  </article>
+                );
+              }
+            )}
 
-        </div>
-      )}
+          </div>
+        )}
 
-    </section>
-  );
+      </section>
+    );
+  };
+
+  /*
+   * =========================
+   * LOADING
+   * =========================
+   */
 
   if (
     loading
@@ -942,8 +1591,141 @@ function TeacherSectionsPage() {
     );
   }
 
+  /*
+   * =========================
+   * CONFIRMATION CONTENT
+   * =========================
+   */
+
+  const confirmationContent =
+    confirmation
+      ? (() => {
+          const {
+            kind,
+            section,
+            counts,
+          } =
+            confirmation;
+
+          const sectionLabel =
+            `Grade ${section.grade} - ${section.name}`;
+
+          if (
+            kind ===
+            "delete"
+          ) {
+            return {
+              icon:
+                <TrashIcon />,
+
+              variant:
+                "danger",
+
+              eyebrow:
+                "DELETE SECTION",
+
+              title:
+                `Delete ${sectionLabel}?`,
+
+              description:
+                "This section has no learners and can be safely removed.",
+
+              note:
+                "This action removes the section from your class registry and cannot be undone.",
+
+              cancelLabel:
+                "Keep Section",
+
+              confirmLabel:
+                "Delete Section",
+            };
+          }
+
+          if (
+            kind ===
+            "archive"
+          ) {
+            return {
+              icon:
+                <ArchiveIcon />,
+
+              variant:
+                "archive",
+
+              eyebrow:
+                "ARCHIVE SECTION",
+
+              title:
+                `Archive ${sectionLabel}?`,
+
+              description:
+                counts.total ===
+                0
+                  ? "No learners currently belong to this section."
+                  : `${counts.total} ${pluralLearner(
+                      counts.total
+                    )} currently ${
+                      counts.total ===
+                      1
+                        ? "belongs"
+                        : "belong"
+                    } to this section.`,
+
+              note:
+                "Learners will be archived with the class and their previous active or inactive status will be saved. Unfinished activities or active sessions must be resolved first.",
+
+              cancelLabel:
+                "Keep Active",
+
+              confirmLabel:
+                "Archive Section",
+            };
+          }
+
+          return {
+            icon:
+              <RestoreIcon />,
+
+            variant:
+              "restore",
+
+            eyebrow:
+              "RESTORE SECTION",
+
+            title:
+              `Restore ${sectionLabel}?`,
+
+            description:
+              counts.total ===
+              0
+                ? "No archived learners are currently attached to this section."
+                : `${counts.total} archived ${pluralLearner(
+                    counts.total
+                  )} ${
+                    counts.total ===
+                    1
+                      ? "is"
+                      : "are"
+                  } associated with this section.`,
+
+            note:
+              "Eligible learners will return to their previous active or inactive status. Learners who have already moved elsewhere will not be pulled back.",
+
+            cancelLabel:
+              "Cancel",
+
+            confirmLabel:
+              "Restore Section",
+          };
+        })()
+      : null;
+
   return (
     <TeacherLayout>
+
+      {/* =========================
+          HEADING
+          ========================= */}
 
       <div className="teacher-sections-heading">
 
@@ -968,7 +1750,7 @@ function TeacherSectionsPage() {
         </h2>
 
         <p>
-          Create and organize Grade 1 and Grade 2 sections.
+          Organize sections by school year and grade. Archive old classes without deleting learner history.
         </p>
 
       </div>
@@ -991,6 +1773,10 @@ function TeacherSectionsPage() {
         </div>
       )}
 
+      {/* =========================
+          CREATE SECTION
+          ========================= */}
+
       <section className="teacher-sections-create-card">
 
         <div className="teacher-sections-create-heading">
@@ -1004,12 +1790,31 @@ function TeacherSectionsPage() {
           </h3>
 
           <p>
-            The same section name can be used in different grades.
+            A grade and section name may only have one active school year at a time.
           </p>
 
         </div>
 
         <div className="teacher-sections-create-grid">
+
+          <div className="teacher-sections-field">
+
+            <label>
+              SCHOOL YEAR
+            </label>
+
+            {renderSchoolYearControl(
+              "create",
+              createSchoolYear,
+              setCreateSchoolYear,
+              creating
+            )}
+
+            <small>
+              Choose a suggested year or type one using YYYY-YYYY.
+            </small>
+
+          </div>
 
           <div className="teacher-sections-field">
 
@@ -1055,7 +1860,7 @@ function TeacherSectionsPage() {
               id="section-name"
               type="text"
               maxLength={
-                50
+                100
               }
               value={
                 sectionName
@@ -1063,7 +1868,7 @@ function TeacherSectionsPage() {
               disabled={
                 creating
               }
-              placeholder="Example: A"
+              placeholder="Example: Mango"
               onChange={(
                 event
               ) =>
@@ -1090,7 +1895,10 @@ function TeacherSectionsPage() {
             className="teacher-sections-create-button"
             disabled={
               creating ||
-              !sectionName.trim()
+              !sectionName.trim() ||
+              !validSchoolYear(
+                createSchoolYear.trim()
+              )
             }
             onClick={() => {
               void handleCreate();
@@ -1105,19 +1913,246 @@ function TeacherSectionsPage() {
 
       </section>
 
-      <div className="teacher-sections-grade-grid">
+      {/* =========================
+          VIEW SWITCHER
+          ========================= */}
 
-        {renderSectionList(
-          "1",
-          gradeOneSections
-        )}
+      <section className="teacher-sections-toolbar">
 
-        {renderSectionList(
-          "2",
-          gradeTwoSections
-        )}
+        <div className="teacher-sections-tabs">
 
-      </div>
+          <button
+            type="button"
+            className={
+              currentView ===
+              "active"
+                ? "active"
+                : ""
+            }
+            onClick={() =>
+              setCurrentView(
+                "active"
+              )
+            }
+          >
+            Active sections
+
+            <span>
+              {
+                activeSections.length
+              }
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={
+              currentView ===
+              "archived"
+                ? "active"
+                : ""
+            }
+            onClick={() =>
+              setCurrentView(
+                "archived"
+              )
+            }
+          >
+            Archived sections
+
+            <span>
+              {
+                archivedSections.length
+              }
+            </span>
+          </button>
+
+        </div>
+
+        <p>
+          {currentView ===
+          "active"
+            ? "Edit the school year or name, archive completed classes, or delete empty sections."
+            : "Restore archived classes when you need to use them again."}
+        </p>
+
+      </section>
+
+      {/* =========================
+          SECTION GROUPS
+          ========================= */}
+
+      {groupedSections.length ===
+        0 ? (
+        <section className="teacher-sections-no-groups">
+
+          <strong>
+            {currentView ===
+            "active"
+              ? "No active sections"
+              : "No archived sections"}
+          </strong>
+
+          <p>
+            {currentView ===
+            "active"
+              ? "Create your first section above."
+              : "Archived sections will appear here."}
+          </p>
+
+        </section>
+      ) : (
+        <div className="teacher-sections-year-stack">
+
+          {groupedSections.map(
+            (
+              [
+                schoolYear,
+                yearSections,
+              ]
+            ) => (
+              <section
+                key={
+                  schoolYear ||
+                  "legacy"
+                }
+                className="teacher-sections-year-card"
+              >
+
+                <div className="teacher-sections-year-heading">
+
+                  <span>
+                    SCHOOL YEAR
+                  </span>
+
+                  <h3>
+                    {schoolYearLabel(
+                      schoolYear
+                    )}
+                  </h3>
+
+                </div>
+
+                <div className="teacher-sections-grade-grid">
+
+                  {renderGradeCard(
+                    "1",
+                    yearSections
+                  )}
+
+                  {renderGradeCard(
+                    "2",
+                    yearSections
+                  )}
+
+                </div>
+
+              </section>
+            )
+          )}
+
+        </div>
+      )}
+
+      {/* =========================
+          CUSTOM CONFIRMATION
+          ========================= */}
+
+      {confirmation &&
+        confirmationContent && (
+        <div
+          className="teacher-section-modal-backdrop"
+          role="presentation"
+          onMouseDown={(
+            event
+          ) => {
+            if (
+              event.target ===
+              event.currentTarget
+            ) {
+              closeConfirmation();
+            }
+          }}
+        >
+
+          <div
+            className={`teacher-section-modal ${confirmationContent.variant}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="section-confirmation-title"
+          >
+
+            <div className="teacher-section-modal-icon">
+              {
+                confirmationContent.icon
+              }
+            </div>
+
+            <span className="teacher-section-modal-eyebrow">
+              {
+                confirmationContent.eyebrow
+              }
+            </span>
+
+            <h3 id="section-confirmation-title">
+              {
+                confirmationContent.title
+              }
+            </h3>
+
+            <p className="teacher-section-modal-description">
+              {
+                confirmationContent.description
+              }
+            </p>
+
+            <div className="teacher-section-modal-note">
+              {
+                confirmationContent.note
+              }
+            </div>
+
+            <div className="teacher-section-modal-actions">
+
+              <button
+                type="button"
+                className="teacher-section-modal-cancel"
+                disabled={
+                  busyId ===
+                  confirmation.section.id
+                }
+                onClick={
+                  closeConfirmation
+                }
+              >
+                {
+                  confirmationContent.cancelLabel
+                }
+              </button>
+
+              <button
+                type="button"
+                className={`teacher-section-modal-confirm ${confirmationContent.variant}`}
+                disabled={
+                  busyId ===
+                  confirmation.section.id
+                }
+                onClick={() => {
+                  void executeConfirmation();
+                }}
+              >
+                {busyId ===
+                confirmation.section.id
+                  ? "Processing..."
+                  : confirmationContent.confirmLabel}
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+      )}
 
     </TeacherLayout>
   );

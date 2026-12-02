@@ -16,8 +16,8 @@ import {
 import {
   doc,
   getDoc,
+  runTransaction,
   serverTimestamp,
-  updateDoc,
 } from "firebase/firestore";
 
 import {
@@ -28,9 +28,11 @@ import {
 import TeacherLayout from "../components/TeacherLayout";
 
 import {
-  ensureSectionsFromExistingLearners,
+  cleanSectionName,
   normalizeGrade,
+  sectionIdentity,
   subscribeTeacherSections,
+  validSchoolYear,
   type SupportedGrade,
   type TeacherSection,
 } from "../services/teacherSections";
@@ -41,11 +43,9 @@ interface LearnerForm {
   firstName: string;
   lastName: string;
 
-  grade:
-    | SupportedGrade
-    | "";
-
-  section: string;
+  schoolYear: string;
+  grade: string;
+  sectionIdentity: string;
 
   age: string;
 }
@@ -53,9 +53,140 @@ interface LearnerForm {
 interface FormErrors {
   firstName?: string;
   lastName?: string;
+
+  schoolYear?: string;
   grade?: string;
   section?: string;
+
   age?: string;
+}
+
+interface RegistrySection {
+  grade: SupportedGrade;
+  name: string;
+  schoolYear: string;
+  identity: string;
+}
+
+const selectStyle = {
+  width: "100%",
+  height: "44px",
+  boxSizing: "border-box" as const,
+
+  padding:
+    "0 12px",
+
+  border:
+    "1px solid #cbd9d6",
+
+  borderRadius:
+    "11px",
+
+  outline:
+    "none",
+
+  background:
+    "#ffffff",
+
+  color:
+    "#153844",
+
+  font:
+    "inherit",
+
+  fontSize:
+    "12px",
+};
+
+function registrySections(
+  raw: unknown
+): RegistrySection[] {
+  if (
+    !Array.isArray(
+      raw
+    )
+  ) {
+    return [];
+  }
+
+  return raw
+    .map(
+      (
+        item
+      ): RegistrySection | null => {
+        if (
+          !item ||
+          typeof item !==
+            "object"
+        ) {
+          return null;
+        }
+
+        const data =
+          item as Record<
+            string,
+            unknown
+          >;
+
+        if (
+          data.archived ===
+          true
+        ) {
+          return null;
+        }
+
+        const grade =
+          normalizeGrade(
+            data.grade
+          );
+
+        const name =
+          cleanSectionName(
+            String(
+              data.name ??
+                ""
+            )
+          );
+
+        const schoolYear =
+          String(
+            data.schoolYear ??
+              ""
+          ).trim();
+
+        if (
+          !grade ||
+          !name ||
+          !validSchoolYear(
+            schoolYear
+          )
+        ) {
+          return null;
+        }
+
+        return {
+          grade,
+
+          name,
+
+          schoolYear,
+
+          identity:
+            sectionIdentity(
+              schoolYear,
+              grade,
+              name
+            ),
+        };
+      }
+    )
+    .filter(
+      (
+        section
+      ): section is RegistrySection =>
+        section !==
+        null
+    );
 }
 
 function TeacherEditLearnerPage() {
@@ -70,16 +201,10 @@ function TeacherEditLearnerPage() {
     }>();
 
   const [
-    form,
-    setForm,
+    teacherId,
+    setTeacherId,
   ] =
-    useState<LearnerForm>({
-      firstName: "",
-      lastName: "",
-      grade: "",
-      section: "",
-      age: "",
-    });
+    useState("");
 
   const [
     sections,
@@ -90,16 +215,52 @@ function TeacherEditLearnerPage() {
     >([]);
 
   const [
-    sectionsLoading,
-    setSectionsLoading,
+    form,
+    setForm,
   ] =
-    useState(true);
+    useState<LearnerForm>({
+      firstName:
+        "",
+
+      lastName:
+        "",
+
+      schoolYear:
+        "",
+
+      grade:
+        "",
+
+      sectionIdentity:
+        "",
+
+      age:
+        "",
+    });
+
+  const [
+    originalArchiveId,
+    setOriginalArchiveId,
+  ] =
+    useState<
+      string | null
+    >(
+      null
+    );
+
+  const [
+    originalPlacementLabel,
+    setOriginalPlacementLabel,
+  ] =
+    useState("");
 
   const [
     errors,
     setErrors,
   ] =
-    useState<FormErrors>({});
+    useState<FormErrors>(
+      {}
+    );
 
   const [
     loading,
@@ -119,43 +280,22 @@ function TeacherEditLearnerPage() {
   ] =
     useState("");
 
-  /*
-   * =========================
-   * FILTERED SECTIONS
-   * =========================
-   */
-
-  const filteredSections =
-    useMemo(
-      () => {
-        if (
-          !form.grade
-        ) {
-          return [];
-        }
-
-        return sections.filter(
-          (
-            section
-          ) =>
-            section.grade ===
-            form.grade
-        );
-      },
-      [
-        sections,
-        form.grade,
-      ]
-    );
+  const [
+    placementWarning,
+    setPlacementWarning,
+  ] =
+    useState("");
 
   /*
    * =========================
-   * LOAD LEARNER + SECTIONS
+   * LOAD
    * =========================
    */
 
   useEffect(() => {
-    if (!learnerId) {
+    if (
+      !learnerId
+    ) {
       navigate(
         "/teacher/learners"
       );
@@ -170,176 +310,15 @@ function TeacherEditLearnerPage() {
       | (() => void)
       | undefined;
 
-    const loadLearner =
-      async (
-        teacherId: string
-      ) => {
-        try {
-          setLoading(
-            true
-          );
-
-          setError(
-            ""
-          );
-
-          /*
-           * Create section metadata
-           * for existing learner
-           * sections if needed.
-           *
-           * Existing learner records
-           * are not changed.
-           */
-          await ensureSectionsFromExistingLearners(
-            teacherId
-          );
-
-          if (!active) {
-            return;
-          }
-
-          unsubscribeSections =
-            subscribeTeacherSections(
-              teacherId,
-
-              (
-                nextSections
-              ) => {
-                if (!active) {
-                  return;
-                }
-
-                setSections(
-                  nextSections
-                );
-
-                setSectionsLoading(
-                  false
-                );
-              },
-
-              () => {
-                if (!active) {
-                  return;
-                }
-
-                setSectionsLoading(
-                  false
-                );
-
-                setError(
-                  "Could not load your sections."
-                );
-              }
-            );
-
-          const learnerReference =
-            doc(
-              db,
-              "learners",
-              learnerId
-            );
-
-          const snapshot =
-            await getDoc(
-              learnerReference
-            );
-
-          if (
-            !snapshot.exists()
-          ) {
-            throw new Error(
-              "Learner was not found."
-            );
-          }
-
-          const data =
-            snapshot.data();
-
-          if (
-            data.teacherId !==
-            teacherId
-          ) {
-            throw new Error(
-              "This learner does not belong to your account."
-            );
-          }
-
-          if (!active) {
-            return;
-          }
-
-          const normalizedGrade =
-            normalizeGrade(
-              data.grade
-            );
-
-          setForm({
-            firstName:
-              String(
-                data.firstName ??
-                  ""
-              ),
-
-            lastName:
-              String(
-                data.lastName ??
-                  ""
-              ),
-
-            grade:
-              normalizedGrade ??
-              "",
-
-            section:
-              String(
-                data.section ??
-                  ""
-              ),
-
-            age:
-              String(
-                data.age ??
-                  ""
-              ),
-          });
-        } catch (
-          loadError
-        ) {
-          console.error(
-            "Could not load learner:",
-            loadError
-          );
-
-          if (active) {
-            setError(
-              loadError instanceof
-              Error
-                ? loadError.message
-                : "Could not load learner."
-            );
-
-            setSectionsLoading(
-              false
-            );
-          }
-        } finally {
-          if (active) {
-            setLoading(
-              false
-            );
-          }
-        }
-      };
-
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
-        (
+        async (
           user
         ) => {
-          if (!user) {
+          if (
+            !user
+          ) {
             navigate(
               "/"
             );
@@ -347,9 +326,208 @@ function TeacherEditLearnerPage() {
             return;
           }
 
-          void loadLearner(
+          setTeacherId(
             user.uid
           );
+
+          unsubscribeSections =
+            subscribeTeacherSections(
+              user.uid,
+
+              (
+                nextSections
+              ) => {
+                if (
+                  !active
+                ) {
+                  return;
+                }
+
+                setSections(
+                  nextSections.filter(
+                    (
+                      section
+                    ) =>
+                      !section.archived &&
+                      validSchoolYear(
+                        section.schoolYear
+                      )
+                  )
+                );
+              },
+
+              (
+                sectionError
+              ) => {
+                console.error(
+                  "Could not load sections:",
+                  sectionError
+                );
+
+                if (
+                  active
+                ) {
+                  setError(
+                    "Could not load your registered sections."
+                  );
+                }
+              }
+            );
+
+          try {
+            setLoading(
+              true
+            );
+
+            setError(
+              ""
+            );
+
+            const learnerReference =
+              doc(
+                db,
+                "learners",
+                learnerId
+              );
+
+            const snapshot =
+              await getDoc(
+                learnerReference
+              );
+
+            if (
+              !snapshot.exists()
+            ) {
+              throw new Error(
+                "Learner was not found."
+              );
+            }
+
+            const data =
+              snapshot.data();
+
+            if (
+              data.teacherId !==
+              user.uid
+            ) {
+              throw new Error(
+                "This learner does not belong to your account."
+              );
+            }
+
+            const grade =
+              normalizeGrade(
+                data.grade
+              ) ??
+              "";
+
+            const section =
+              cleanSectionName(
+                String(
+                  data.section ??
+                    ""
+                )
+              );
+
+            const schoolYear =
+              String(
+                data.schoolYear ??
+                  ""
+              ).trim();
+
+            const identity =
+              grade &&
+              section
+                ? sectionIdentity(
+                    schoolYear,
+                    grade,
+                    section
+                  )
+                : "";
+
+            if (
+              !active
+            ) {
+              return;
+            }
+
+            setForm({
+              firstName:
+                data.firstName ??
+                "",
+
+              lastName:
+                data.lastName ??
+                "",
+
+              schoolYear,
+
+              grade,
+
+              sectionIdentity:
+                identity,
+
+              age:
+                String(
+                  data.age ??
+                    ""
+                ),
+            });
+
+            setOriginalArchiveId(
+              typeof data.sectionArchiveId ===
+                "string" &&
+              data.sectionArchiveId.trim()
+                ? data.sectionArchiveId
+                : null
+            );
+
+            setOriginalPlacementLabel(
+              `${schoolYear || "School year not set"} · ${grade ? `Grade ${grade}` : "Grade not set"} · ${section || "Section not set"}`
+            );
+
+            if (
+              !validSchoolYear(
+                schoolYear
+              )
+            ) {
+              setPlacementWarning(
+                "This learner has no valid school year. Choose an active registered section before saving."
+              );
+            } else if (
+              data.sectionArchiveId
+            ) {
+              setPlacementWarning(
+                "This learner belongs to an archived section. Choose an active section to explicitly move the learner."
+              );
+            }
+          } catch (
+            loadError
+          ) {
+            console.error(
+              "Could not load learner:",
+              loadError
+            );
+
+            if (
+              active
+            ) {
+              setError(
+                loadError instanceof
+                Error
+                  ? loadError.message
+                  : "Could not load learner."
+              );
+            }
+          } finally {
+            if (
+              active
+            ) {
+              setLoading(
+                false
+              );
+            }
+          }
         }
       );
 
@@ -368,6 +546,119 @@ function TeacherEditLearnerPage() {
 
   /*
    * =========================
+   * OPTIONS
+   * =========================
+   */
+
+  const schoolYears =
+    useMemo(
+      () =>
+        Array.from(
+          new Set(
+            sections.map(
+              (
+                section
+              ) =>
+                section.schoolYear
+            )
+          )
+        ).sort(
+          (
+            first,
+            second
+          ) =>
+            second.localeCompare(
+              first
+            )
+        ),
+      [
+        sections,
+      ]
+    );
+
+  const availableGrades =
+    useMemo(
+      () =>
+        Array.from(
+          new Set(
+            sections
+              .filter(
+                (
+                  section
+                ) =>
+                  section.schoolYear ===
+                  form.schoolYear
+              )
+              .map(
+                (
+                  section
+                ) =>
+                  section.grade
+              )
+          )
+        ).sort(),
+      [
+        sections,
+        form.schoolYear,
+      ]
+    );
+
+  const availableSections =
+    useMemo(
+      () =>
+        sections
+          .filter(
+            (
+              section
+            ) =>
+              section.schoolYear ===
+                form.schoolYear &&
+              section.grade ===
+                form.grade
+          )
+          .sort(
+            (
+              first,
+              second
+            ) =>
+              first.name.localeCompare(
+                second.name,
+                undefined,
+                {
+                  numeric:
+                    true,
+
+                  sensitivity:
+                    "base",
+                }
+              )
+          ),
+      [
+        sections,
+        form.schoolYear,
+        form.grade,
+      ]
+    );
+
+  const selectedSection =
+    useMemo(
+      () =>
+        sections.find(
+          (
+            section
+          ) =>
+            section.identity ===
+            form.sectionIdentity
+        ) ??
+        null,
+      [
+        sections,
+        form.sectionIdentity,
+      ]
+    );
+
+  /*
+   * =========================
    * INPUT
    * =========================
    */
@@ -377,51 +668,6 @@ function TeacherEditLearnerPage() {
       keyof LearnerForm,
     value: string
   ) => {
-    if (
-      field ===
-      "grade"
-    ) {
-      setForm(
-        (
-          current
-        ) => ({
-          ...current,
-
-          grade:
-            value as
-              | SupportedGrade
-              | "",
-
-          /*
-           * Changing grade clears
-           * the previous section.
-           */
-          section:
-            "",
-        })
-      );
-
-      setErrors(
-        (
-          current
-        ) => ({
-          ...current,
-
-          grade:
-            undefined,
-
-          section:
-            undefined,
-        })
-      );
-
-      setError(
-        ""
-      );
-
-      return;
-    }
-
     setForm(
       (
         current
@@ -449,6 +695,92 @@ function TeacherEditLearnerPage() {
     );
   };
 
+  const handleSchoolYearChange = (
+    value: string
+  ) => {
+    setForm(
+      (
+        current
+      ) => ({
+        ...current,
+
+        schoolYear:
+          value,
+
+        grade:
+          "",
+
+        sectionIdentity:
+          "",
+      })
+    );
+
+    setErrors(
+      (
+        current
+      ) => ({
+        ...current,
+
+        schoolYear:
+          undefined,
+
+        grade:
+          undefined,
+
+        section:
+          undefined,
+      })
+    );
+
+    setPlacementWarning(
+      ""
+    );
+
+    setError(
+      ""
+    );
+  };
+
+  const handleGradeChange = (
+    value: string
+  ) => {
+    setForm(
+      (
+        current
+      ) => ({
+        ...current,
+
+        grade:
+          value,
+
+        sectionIdentity:
+          "",
+      })
+    );
+
+    setErrors(
+      (
+        current
+      ) => ({
+        ...current,
+
+        grade:
+          undefined,
+
+        section:
+          undefined,
+      })
+    );
+
+    setPlacementWarning(
+      ""
+    );
+
+    setError(
+      ""
+    );
+  };
+
   /*
    * =========================
    * VALIDATION
@@ -460,75 +792,61 @@ function TeacherEditLearnerPage() {
       const nextErrors:
         FormErrors = {};
 
-      const firstName =
-        form.firstName.trim();
+      if (
+        !form.firstName.trim()
+      ) {
+        nextErrors.firstName =
+          "Required";
+      }
 
-      const lastName =
-        form.lastName.trim();
+      if (
+        !form.lastName.trim()
+      ) {
+        nextErrors.lastName =
+          "Required";
+      }
 
-      const section =
-        form.section.trim();
+      if (
+        !validSchoolYear(
+          form.schoolYear
+        )
+      ) {
+        nextErrors.schoolYear =
+          "Choose a school year.";
+      }
+
+      if (
+        !normalizeGrade(
+          form.grade
+        )
+      ) {
+        nextErrors.grade =
+          "Choose a grade.";
+      }
+
+      if (
+        !selectedSection
+      ) {
+        nextErrors.section =
+          "Choose an active registered section.";
+      }
 
       const age =
         Number(
           form.age
         );
 
-      if (!firstName) {
-        nextErrors.firstName =
-          "First name is required.";
-      }
-
-      if (!lastName) {
-        nextErrors.lastName =
-          "Last name is required.";
-      }
-
-      if (
-        form.grade !==
-          "1" &&
-        form.grade !==
-          "2"
-      ) {
-        nextErrors.grade =
-          "Select Grade 1 or Grade 2.";
-      }
-
-      if (!section) {
-        nextErrors.section =
-          "Select a section.";
-      }
-
-      if (
-        form.grade &&
-        section
-      ) {
-        const validSection =
-          filteredSections.some(
-            (
-              availableSection
-            ) =>
-              availableSection.name ===
-              section
-          );
-
-        if (
-          !validSection
-        ) {
-          nextErrors.section =
-            "Select a valid section for this grade.";
-        }
-      }
-
       if (
         !Number.isInteger(
           age
         ) ||
-        age < 3 ||
-        age > 25
+        age <
+          3 ||
+        age >
+          25
       ) {
         nextErrors.age =
-          "Enter a valid age from 3 to 25.";
+          "Enter a valid age from 3 to 25";
       }
 
       setErrors(
@@ -545,7 +863,7 @@ function TeacherEditLearnerPage() {
 
   /*
    * =========================
-   * SAVE CHANGES
+   * SAVE
    * =========================
    */
 
@@ -553,7 +871,9 @@ function TeacherEditLearnerPage() {
     async () => {
       if (
         !learnerId ||
-        !validate()
+        !teacherId ||
+        !validate() ||
+        !selectedSection
       ) {
         return;
       }
@@ -561,12 +881,34 @@ function TeacherEditLearnerPage() {
       const user =
         auth.currentUser;
 
-      if (!user) {
+      if (
+        !user ||
+        user.uid !==
+          teacherId
+      ) {
         navigate(
           "/"
         );
 
         return;
+      }
+
+      let allowArchivedMove =
+        false;
+
+      if (
+        originalArchiveId
+      ) {
+        allowArchivedMove =
+          window.confirm(
+            `This learner is currently archived.\n\nSaving will explicitly move the learner to ${selectedSection.schoolYear} · Grade ${selectedSection.grade} · ${selectedSection.name} and restore their previous active/inactive status.\n\nContinue?`
+          );
+
+        if (
+          !allowArchivedMove
+        ) {
+          return;
+        }
       }
 
       try {
@@ -578,6 +920,13 @@ function TeacherEditLearnerPage() {
           ""
         );
 
+        const registryReference =
+          doc(
+            db,
+            "teacherSections",
+            teacherId
+          );
+
         const learnerReference =
           doc(
             db,
@@ -585,81 +934,200 @@ function TeacherEditLearnerPage() {
             learnerId
           );
 
-        /*
-         * Re-read ownership before
-         * updating.
-         */
-        const currentLearner =
-          await getDoc(
-            learnerReference
-          );
+        await runTransaction(
+          db,
+          async (
+            transaction
+          ) => {
+            if (
+              auth.currentUser?.uid !==
+              teacherId
+            ) {
+              throw new Error(
+                "Account changed. Reopen this page."
+              );
+            }
 
-        if (
-          !currentLearner.exists()
-        ) {
-          throw new Error(
-            "Learner was not found."
-          );
-        }
+            /*
+             * All reads first.
+             */
+            const registrySnapshot =
+              await transaction.get(
+                registryReference
+              );
 
-        if (
-          currentLearner.data()
-            .teacherId !==
-          user.uid
-        ) {
-          throw new Error(
-            "This learner does not belong to your account."
-          );
-        }
+            const learnerSnapshot =
+              await transaction.get(
+                learnerReference
+              );
 
-        /*
-         * Verify the selected section
-         * still belongs to the selected
-         * grade before saving.
-         */
-        const selectedSection =
-          filteredSections.find(
-            (
-              section
-            ) =>
-              section.name ===
-              form.section
-          );
+            if (
+              !registrySnapshot.exists()
+            ) {
+              throw new Error(
+                "Load your sections before editing this learner."
+              );
+            }
 
-        if (
-          !selectedSection ||
-          selectedSection.teacherId !==
-            user.uid ||
-          selectedSection.grade !==
-            form.grade
-        ) {
-          throw new Error(
-            "The selected section is no longer available."
-          );
-        }
+            if (
+              !learnerSnapshot.exists()
+            ) {
+              throw new Error(
+                "Learner was not found."
+              );
+            }
 
-        await updateDoc(
-          learnerReference,
-          {
-            firstName:
-              form.firstName.trim(),
+            const previous =
+              learnerSnapshot.data();
 
-            lastName:
-              form.lastName.trim(),
+            if (
+              previous.teacherId !==
+              teacherId
+            ) {
+              throw new Error(
+                "This learner does not belong to your account."
+              );
+            }
 
-            grade:
-              form.grade,
+            const registryData =
+              registrySnapshot.data();
 
-            section:
-              form.section.trim(),
+            const currentSections =
+              registrySections(
+                registryData.sections
+              );
 
-            age:
+            const currentSection =
+              currentSections.find(
+                (
+                  section
+                ) =>
+                  section.identity ===
+                  form.sectionIdentity
+              );
+
+            if (
+              !currentSection
+            ) {
+              throw new Error(
+                "Section changed or was archived. Reopen this page and choose the section again."
+              );
+            }
+
+            if (
+              currentSection.schoolYear !==
+                form.schoolYear ||
+              currentSection.grade !==
+                normalizeGrade(
+                  form.grade
+                )
+            ) {
+              throw new Error(
+                "School year or section changed. Reopen this page and choose the section again."
+              );
+            }
+
+            const previousArchiveId =
+              typeof previous.sectionArchiveId ===
+                "string" &&
+              previous.sectionArchiveId.trim()
+                ? previous.sectionArchiveId
+                : null;
+
+            if (
+              previousArchiveId &&
+              !allowArchivedMove
+            ) {
+              throw new Error(
+                "This learner was archived. Reopen this page to confirm moving them."
+              );
+            }
+
+            const revision =
               Number(
-                form.age
-              ),
+                registryData.revision ??
+                  0
+              );
 
-            updatedAt:
-              serverTimestamp(),
+            if (
+              !Number.isInteger(
+                revision
+              ) ||
+              revision <
+                0
+            ) {
+              throw new Error(
+                "Section registry is invalid."
+              );
+            }
+
+            transaction.update(
+              registryReference,
+              {
+                revision:
+                  revision +
+                  1,
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
+
+            const updates:
+              Record<
+                string,
+                unknown
+              > =
+              {
+                firstName:
+                  form.firstName.trim(),
+
+                lastName:
+                  form.lastName.trim(),
+
+                grade:
+                  currentSection.grade,
+
+                section:
+                  currentSection.name,
+
+                schoolYear:
+                  currentSection.schoolYear,
+
+                age:
+                  Number(
+                    form.age
+                  ),
+
+                updatedAt:
+                  serverTimestamp(),
+              };
+
+            /*
+             * Explicit move out of an archived
+             * section restores the learner's
+             * own previous status.
+             */
+            if (
+              previousArchiveId
+            ) {
+              updates.status =
+                String(
+                  previous.preArchiveStatus ??
+                    "active"
+                );
+
+              updates.sectionArchiveId =
+                null;
+
+              updates.preArchiveStatus =
+                null;
+            }
+
+            transaction.update(
+              learnerReference,
+              updates
+            );
           }
         );
 
@@ -727,6 +1195,15 @@ function TeacherEditLearnerPage() {
         </div>
       )}
 
+      {placementWarning && (
+        <div
+          className="teacher-edit-learner-error"
+          role="status"
+        >
+          {placementWarning}
+        </div>
+      )}
+
       {loading && (
         <div className="teacher-edit-learner-loading">
           Loading learner...
@@ -747,15 +1224,15 @@ function TeacherEditLearnerPage() {
                 Learner Profile
               </h3>
 
-              <p>
-                Update the learner's classroom information.
-              </p>
+              {originalPlacementLabel && (
+                <p>
+                  Current placement: {originalPlacementLabel}
+                </p>
+              )}
 
             </div>
 
             <div className="teacher-edit-learner-grid">
-
-              {/* FIRST NAME */}
 
               <div className="teacher-edit-learner-field">
 
@@ -766,8 +1243,6 @@ function TeacherEditLearnerPage() {
                 <input
                   id="edit-learner-first-name"
                   type="text"
-                  autoComplete="off"
-                  placeholder="First name"
                   value={
                     form.firstName
                   }
@@ -785,7 +1260,7 @@ function TeacherEditLearnerPage() {
                 />
 
                 {errors.firstName && (
-                  <small className="error">
+                  <small>
                     {
                       errors.firstName
                     }
@@ -793,8 +1268,6 @@ function TeacherEditLearnerPage() {
                 )}
 
               </div>
-
-              {/* LAST NAME */}
 
               <div className="teacher-edit-learner-field">
 
@@ -805,8 +1278,6 @@ function TeacherEditLearnerPage() {
                 <input
                   id="edit-learner-last-name"
                   type="text"
-                  autoComplete="off"
-                  placeholder="Last name"
                   value={
                     form.lastName
                   }
@@ -824,7 +1295,7 @@ function TeacherEditLearnerPage() {
                 />
 
                 {errors.lastName && (
-                  <small className="error">
+                  <small>
                     {
                       errors.lastName
                     }
@@ -833,7 +1304,62 @@ function TeacherEditLearnerPage() {
 
               </div>
 
-              {/* GRADE */}
+              <div className="teacher-edit-learner-field">
+
+                <label htmlFor="edit-learner-school-year">
+                  SCHOOL YEAR
+                </label>
+
+                <select
+                  id="edit-learner-school-year"
+                  style={
+                    selectStyle
+                  }
+                  value={
+                    form.schoolYear
+                  }
+                  disabled={
+                    saving
+                  }
+                  onChange={(
+                    event
+                  ) =>
+                    handleSchoolYearChange(
+                      event.target.value
+                    )
+                  }
+                >
+                  <option value="">
+                    Select school year
+                  </option>
+
+                  {schoolYears.map(
+                    (
+                      schoolYear
+                    ) => (
+                      <option
+                        key={
+                          schoolYear
+                        }
+                        value={
+                          schoolYear
+                        }
+                      >
+                        {schoolYear}
+                      </option>
+                    )
+                  )}
+                </select>
+
+                {errors.schoolYear && (
+                  <small>
+                    {
+                      errors.schoolYear
+                    }
+                  </small>
+                )}
+
+              </div>
 
               <div className="teacher-edit-learner-field">
 
@@ -843,52 +1369,55 @@ function TeacherEditLearnerPage() {
 
                 <select
                   id="edit-learner-grade"
+                  style={
+                    selectStyle
+                  }
                   value={
                     form.grade
                   }
                   disabled={
                     saving ||
-                    sectionsLoading
+                    !form.schoolYear
                   }
                   onChange={(
                     event
                   ) =>
-                    handleChange(
-                      "grade",
+                    handleGradeChange(
                       event.target.value
                     )
                   }
                 >
-
                   <option value="">
                     Select grade
                   </option>
 
-                  <option value="1">
-                    Grade 1
-                  </option>
-
-                  <option value="2">
-                    Grade 2
-                  </option>
-
+                  {availableGrades.map(
+                    (
+                      grade
+                    ) => (
+                      <option
+                        key={
+                          grade
+                        }
+                        value={
+                          grade
+                        }
+                      >
+                        Grade {grade}
+                      </option>
+                    )
+                  )}
                 </select>
 
-                {errors.grade ? (
-                  <small className="error">
+                {errors.grade && (
+                  <small>
                     {
                       errors.grade
                     }
                   </small>
-                ) : (
-                  <small>
-                    Grade 1 and Grade 2 only.
-                  </small>
                 )}
 
               </div>
-
-              {/* SECTION */}
 
               <div className="teacher-edit-learner-field">
 
@@ -898,97 +1427,60 @@ function TeacherEditLearnerPage() {
 
                 <select
                   id="edit-learner-section"
+                  style={
+                    selectStyle
+                  }
                   value={
-                    form.section
+                    selectedSection
+                      ? form.sectionIdentity
+                      : ""
                   }
                   disabled={
                     saving ||
-                    sectionsLoading ||
-                    !form.grade ||
-                    filteredSections.length ===
-                      0
+                    !form.grade
                   }
                   onChange={(
                     event
                   ) =>
                     handleChange(
-                      "section",
+                      "sectionIdentity",
                       event.target.value
                     )
                   }
                 >
-
                   <option value="">
-                    {sectionsLoading
-                      ? "Loading sections..."
-                      : !form.grade
-                        ? "Select grade first"
-                        : filteredSections.length ===
-                            0
-                          ? "No sections available"
-                          : "Select section"}
+                    Select section
                   </option>
 
-                  {filteredSections.map(
+                  {availableSections.map(
                     (
                       section
                     ) => (
                       <option
                         key={
-                          section.id
+                          section.identity
                         }
                         value={
-                          section.name
+                          section.identity
                         }
                       >
-                        {
-                          section.name
-                        }
+                        {section.name}
                       </option>
                     )
                   )}
-
                 </select>
 
-                {errors.section ? (
-                  <small className="error">
+                {errors.section && (
+                  <small>
                     {
                       errors.section
                     }
                   </small>
-                ) : (
-                  <small>
-                    {form.grade &&
-                    filteredSections.length ===
-                      0 &&
-                    !sectionsLoading
-                      ? "No sections are available for this grade."
-                      : "Sections are filtered by grade."}
-                  </small>
                 )}
-
-                {form.grade &&
-                  filteredSections.length ===
-                    0 &&
-                  !sectionsLoading && (
-                    <button
-                      type="button"
-                      className="teacher-edit-learner-manage-sections"
-                      onClick={() =>
-                        navigate(
-                          "/teacher/sections"
-                        )
-                      }
-                    >
-                      Manage Sections
-                    </button>
-                  )}
 
               </div>
 
-              {/* AGE */}
-
-              <div className="teacher-edit-learner-field full">
+              <div className="teacher-edit-learner-field">
 
                 <label htmlFor="edit-learner-age">
                   AGE
@@ -999,7 +1491,6 @@ function TeacherEditLearnerPage() {
                   type="number"
                   min="3"
                   max="25"
-                  placeholder="Age"
                   value={
                     form.age
                   }
@@ -1016,21 +1507,34 @@ function TeacherEditLearnerPage() {
                   }
                 />
 
-                {errors.age ? (
-                  <small className="error">
+                {errors.age && (
+                  <small>
                     {
                       errors.age
                     }
-                  </small>
-                ) : (
-                  <small>
-                    Valid age: 3–25
                   </small>
                 )}
 
               </div>
 
             </div>
+
+            {selectedSection && (
+              <p
+                style={{
+                  margin:
+                    "16px 0 0",
+
+                  color:
+                    "#71838b",
+
+                  fontSize:
+                    "11px",
+                }}
+              >
+                New placement: {selectedSection.schoolYear} · Grade {selectedSection.grade} · {selectedSection.name}
+              </p>
+            )}
 
             <div className="teacher-edit-learner-actions">
 
@@ -1054,7 +1558,7 @@ function TeacherEditLearnerPage() {
                 className="teacher-edit-learner-save"
                 disabled={
                   saving ||
-                  sectionsLoading
+                  !selectedSection
                 }
                 onClick={() => {
                   void handleSave();

@@ -121,7 +121,7 @@ function getPasswordError(
       return "Your current password is incorrect.";
 
     case "auth/weak-password":
-      return "The new password is too weak.";
+      return "Use at least 8 characters with at least one letter and one number.";
 
     case "auth/too-many-requests":
       return "Too many attempts. Try again later.";
@@ -184,12 +184,6 @@ function TeacherAccountPage() {
   ] =
     useState("");
 
-  /*
-   * =========================
-   * PASSWORD
-   * =========================
-   */
-
   const [
     passwordDialogOpen,
     setPasswordDialogOpen,
@@ -226,12 +220,6 @@ function TeacherAccountPage() {
   ] =
     useState("");
 
-  /*
-   * =========================
-   * LOAD TEACHER PROFILE
-   * =========================
-   */
-
   useEffect(() => {
     let active = true;
 
@@ -240,13 +228,8 @@ function TeacherAccountPage() {
         user: User
       ) => {
         try {
-          setLoading(
-            true
-          );
-
-          setError(
-            ""
-          );
+          setLoading(true);
+          setError("");
 
           const userReference =
             doc(
@@ -359,9 +342,7 @@ function TeacherAccountPage() {
           }
         } finally {
           if (active) {
-            setLoading(
-              false
-            );
+            setLoading(false);
           }
         }
       };
@@ -384,16 +365,9 @@ function TeacherAccountPage() {
 
     return () => {
       active = false;
-
       unsubscribe();
     };
   }, []);
-
-  /*
-   * =========================
-   * EDIT PROFILE
-   * =========================
-   */
 
   const handleInputChange = (
     field:
@@ -409,34 +383,20 @@ function TeacherAccountPage() {
         currentProfile
       ) => ({
         ...currentProfile,
-
         [field]:
           value,
       })
     );
 
-    setError(
-      ""
-    );
-
-    setSuccess(
-      ""
-    );
+    setError("");
+    setSuccess("");
   };
 
   const handleStartEdit =
     () => {
-      setEditing(
-        true
-      );
-
-      setError(
-        ""
-      );
-
-      setSuccess(
-        ""
-      );
+      setEditing(true);
+      setError("");
+      setSuccess("");
     };
 
   const handleCancelEdit =
@@ -445,24 +405,10 @@ function TeacherAccountPage() {
         savedProfile
       );
 
-      setEditing(
-        false
-      );
-
-      setError(
-        ""
-      );
-
-      setSuccess(
-        ""
-      );
+      setEditing(false);
+      setError("");
+      setSuccess("");
     };
-
-  /*
-   * =========================
-   * SAVE PROFILE
-   * =========================
-   */
 
   const handleSave =
     async () => {
@@ -512,17 +458,9 @@ function TeacherAccountPage() {
       }
 
       try {
-        setSaving(
-          true
-        );
-
-        setError(
-          ""
-        );
-
-        setSuccess(
-          ""
-        );
+        setSaving(true);
+        setError("");
+        setSuccess("");
 
         const userReference =
           doc(
@@ -537,31 +475,20 @@ function TeacherAccountPage() {
             middleInitial,
             lastName,
           ]
-            .filter(
-              Boolean
-            )
-            .join(
-              " "
-            );
+            .filter(Boolean)
+            .join(" ");
 
         await updateDoc(
           userReference,
           {
             firstName,
-
             middleInitial,
-
             lastName,
-
             fullName,
-
             displayName:
               fullName,
-
             title,
-
             school,
-
             updatedAt:
               serverTimestamp(),
           }
@@ -570,7 +497,6 @@ function TeacherAccountPage() {
         const updatedProfile:
           TeacherProfile = {
           ...profile,
-
           firstName,
           middleInitial,
           lastName,
@@ -586,9 +512,7 @@ function TeacherAccountPage() {
           updatedProfile
         );
 
-        setEditing(
-          false
-        );
+        setEditing(false);
 
         setSuccess(
           "Account information updated successfully."
@@ -605,48 +529,24 @@ function TeacherAccountPage() {
           "Unable to update your account information."
         );
       } finally {
-        setSaving(
-          false
-        );
+        setSaving(false);
       }
     };
 
-  /*
-   * =========================
-   * PASSWORD DIALOG
-   * =========================
-   */
-
   const resetPasswordForm =
     () => {
-      setCurrentPassword(
-        ""
-      );
-
-      setNewPassword(
-        ""
-      );
-
-      setConfirmPassword(
-        ""
-      );
-
-      setPasswordError(
-        ""
-      );
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordError("");
     };
 
   const openPasswordDialog =
     () => {
       resetPasswordForm();
 
-      setError(
-        ""
-      );
-
-      setSuccess(
-        ""
-      );
+      setError("");
+      setSuccess("");
 
       setPasswordDialogOpen(
         true
@@ -667,12 +567,6 @@ function TeacherAccountPage() {
         false
       );
     };
-
-  /*
-   * =========================
-   * CHANGE PASSWORD
-   * =========================
-   */
 
   const handleChangePassword =
     async () => {
@@ -706,6 +600,30 @@ function TeacherAccountPage() {
       ) {
         setPasswordError(
           "Your new password must contain at least 8 characters."
+        );
+
+        return;
+      }
+
+      if (
+        !/[A-Za-z]/.test(
+          newPassword
+        )
+      ) {
+        setPasswordError(
+          "Your new password must contain at least one letter."
+        );
+
+        return;
+      }
+
+      if (
+        !/[0-9]/.test(
+          newPassword
+        )
+      ) {
+        setPasswordError(
+          "Your new password must contain at least one number."
         );
 
         return;
@@ -788,24 +706,14 @@ function TeacherAccountPage() {
       }
     };
 
-  /*
-   * =========================
-   * DISPLAY VALUES
-   * =========================
-   */
-
   const fullName =
     [
       profile.firstName,
       profile.middleInitial,
       profile.lastName,
     ]
-      .filter(
-        Boolean
-      )
-      .join(
-        " "
-      );
+      .filter(Boolean)
+      .join(" ");
 
   const hasLegacySchool =
     Boolean(
@@ -820,10 +728,6 @@ function TeacherAccountPage() {
     <TeacherLayout>
 
       <div className="teacher-account-main">
-
-        {/* =========================
-            PAGE HEADING
-            ========================= */}
 
         <div className="teacher-account-heading">
 
@@ -868,10 +772,6 @@ function TeacherAccountPage() {
 
         </div>
 
-        {/* =========================
-            LOADING
-            ========================= */}
-
         {loading && (
           <div className="teacher-account-card">
 
@@ -881,10 +781,6 @@ function TeacherAccountPage() {
 
           </div>
         )}
-
-        {/* =========================
-            ERROR
-            ========================= */}
 
         {!loading &&
           error && (
@@ -896,10 +792,6 @@ function TeacherAccountPage() {
             </div>
           )}
 
-        {/* =========================
-            SUCCESS
-            ========================= */}
-
         {!loading &&
           success && (
             <div
@@ -910,23 +802,15 @@ function TeacherAccountPage() {
             </div>
           )}
 
-        {/* =========================
-            ACCOUNT CARD
-            ========================= */}
-
         {!loading && (
           <section className="teacher-account-card">
-
-            {/* PROFILE HEADER */}
 
             <div className="teacher-account-profile">
 
               <div className="teacher-account-avatar">
 
                 {profile.firstName
-                  .charAt(
-                    0
-                  )
+                  .charAt(0)
                   .toUpperCase() ||
                   "T"}
 
@@ -947,10 +831,6 @@ function TeacherAccountPage() {
               </div>
 
             </div>
-
-            {/* =========================
-                PERSONAL INFORMATION
-                ========================= */}
 
             <div className="teacher-account-section-title">
 
@@ -1003,9 +883,7 @@ function TeacherAccountPage() {
                 <input
                   id="teacher-middle-initial"
                   type="text"
-                  maxLength={
-                    3
-                  }
+                  maxLength={3}
                   value={
                     profile.middleInitial
                   }
@@ -1155,10 +1033,6 @@ function TeacherAccountPage() {
 
             </div>
 
-            {/* =========================
-                SAVE
-                ========================= */}
-
             {editing && (
               <div className="teacher-account-save-area">
 
@@ -1179,10 +1053,6 @@ function TeacherAccountPage() {
 
               </div>
             )}
-
-            {/* =========================
-                ACCOUNT INFORMATION
-                ========================= */}
 
             <div className="teacher-account-section-title account-section-space">
 
@@ -1251,10 +1121,6 @@ function TeacherAccountPage() {
 
             </div>
 
-            {/* =========================
-                SECURITY
-                ========================= */}
-
             <div className="teacher-account-section-title account-section-space">
 
               <span>
@@ -1301,10 +1167,6 @@ function TeacherAccountPage() {
         )}
 
       </div>
-
-      {/* =========================
-          CHANGE PASSWORD MODAL
-          ========================= */}
 
       {passwordDialogOpen && (
         <div
@@ -1460,7 +1322,7 @@ function TeacherAccountPage() {
             </div>
 
             <div className="teacher-account-password-note">
-              Use at least 8 characters for your new password.
+              Use at least 8 characters with at least one letter and one number.
             </div>
 
             <div className="teacher-account-modal-actions">

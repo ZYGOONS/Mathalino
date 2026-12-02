@@ -13,8 +13,9 @@ import {
 } from "firebase/auth";
 
 import {
-  addDoc,
   collection,
+  doc,
+  runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -26,7 +27,11 @@ import {
 import TeacherLayout from "../components/TeacherLayout";
 
 import {
+  cleanSectionName,
+  normalizeGrade,
+  sectionIdentity,
   subscribeTeacherSections,
+  validSchoolYear,
   type SupportedGrade,
   type TeacherSection,
 } from "../services/teacherSections";
@@ -37,11 +42,9 @@ interface LearnerForm {
   firstName: string;
   lastName: string;
 
-  grade:
-    | SupportedGrade
-    | "";
-
-  section: string;
+  schoolYear: string;
+  grade: string;
+  sectionIdentity: string;
 
   age: string;
 }
@@ -50,10 +53,137 @@ interface FormErrors {
   firstName?: string;
   lastName?: string;
 
+  schoolYear?: string;
   grade?: string;
   section?: string;
 
   age?: string;
+}
+
+interface RegistrySection {
+  grade: SupportedGrade;
+  name: string;
+  schoolYear: string;
+  identity: string;
+}
+
+const selectStyle = {
+  width: "100%",
+  height: "44px",
+  boxSizing: "border-box" as const,
+
+  padding: "0 12px",
+
+  border:
+    "1px solid #cbd9d6",
+  borderRadius:
+    "11px",
+
+  outline:
+    "none",
+
+  background:
+    "#ffffff",
+
+  color:
+    "#153844",
+
+  font:
+    "inherit",
+
+  fontSize:
+    "12px",
+};
+
+function registrySections(
+  raw: unknown
+): RegistrySection[] {
+  if (
+    !Array.isArray(
+      raw
+    )
+  ) {
+    return [];
+  }
+
+  return raw
+    .map(
+      (
+        item
+      ): RegistrySection | null => {
+        if (
+          !item ||
+          typeof item !==
+            "object"
+        ) {
+          return null;
+        }
+
+        const data =
+          item as Record<
+            string,
+            unknown
+          >;
+
+        if (
+          data.archived ===
+          true
+        ) {
+          return null;
+        }
+
+        const grade =
+          normalizeGrade(
+            data.grade
+          );
+
+        const name =
+          cleanSectionName(
+            String(
+              data.name ??
+                ""
+            )
+          );
+
+        const schoolYear =
+          String(
+            data.schoolYear ??
+              ""
+          ).trim();
+
+        if (
+          !grade ||
+          !name ||
+          !validSchoolYear(
+            schoolYear
+          )
+        ) {
+          return null;
+        }
+
+        return {
+          grade,
+
+          name,
+
+          schoolYear,
+
+          identity:
+            sectionIdentity(
+              schoolYear,
+              grade,
+              name
+            ),
+        };
+      }
+    )
+    .filter(
+      (
+        section
+      ): section is RegistrySection =>
+        section !==
+        null
+    );
 }
 
 function TeacherCreateLearnerPage() {
@@ -75,30 +205,42 @@ function TeacherCreateLearnerPage() {
     >([]);
 
   const [
-    sectionsLoading,
-    setSectionsLoading,
+    sectionsReady,
+    setSectionsReady,
   ] =
-    useState(true);
+    useState(false);
 
   const [
     form,
     setForm,
   ] =
     useState<LearnerForm>({
-      firstName: "",
-      lastName: "",
+      firstName:
+        "",
 
-      grade: "",
-      section: "",
+      lastName:
+        "",
 
-      age: "",
+      schoolYear:
+        "",
+
+      grade:
+        "",
+
+      sectionIdentity:
+        "",
+
+      age:
+        "",
     });
 
   const [
     errors,
     setErrors,
   ] =
-    useState<FormErrors>({});
+    useState<FormErrors>(
+      {}
+    );
 
   const [
     loadingAuth,
@@ -135,22 +277,18 @@ function TeacherCreateLearnerPage() {
         (
           user
         ) => {
-          if (!user) {
-            navigate("/");
+          if (
+            !user
+          ) {
+            navigate(
+              "/"
+            );
 
             return;
           }
 
           setTeacherId(
             user.uid
-          );
-
-          setLoadingAuth(
-            false
-          );
-
-          setSectionsLoading(
-            true
           );
 
           unsubscribeSections =
@@ -161,25 +299,44 @@ function TeacherCreateLearnerPage() {
                 nextSections
               ) => {
                 setSections(
-                  nextSections
+                  nextSections.filter(
+                    (
+                      section
+                    ) =>
+                      !section.archived &&
+                      validSchoolYear(
+                        section.schoolYear
+                      )
+                  )
                 );
 
-                setSectionsLoading(
+                setSectionsReady(
+                  true
+                );
+
+                setLoadingAuth(
                   false
                 );
               },
 
-              () => {
-                setSections(
-                  []
-                );
-
-                setSectionsLoading(
-                  false
+              (
+                sectionError
+              ) => {
+                console.error(
+                  "Could not load sections:",
+                  sectionError
                 );
 
                 setError(
-                  "Could not load your sections."
+                  "Could not load your registered sections."
+                );
+
+                setSectionsReady(
+                  false
+                );
+
+                setLoadingAuth(
+                  false
                 );
               }
             );
@@ -197,30 +354,114 @@ function TeacherCreateLearnerPage() {
 
   /*
    * =========================
-   * FILTERED SECTIONS
+   * SECTION OPTIONS
    * =========================
    */
 
-  const filteredSections =
+  const schoolYears =
     useMemo(
-      () => {
-        if (
-          !form.grade
-        ) {
-          return [];
-        }
+      () =>
+        Array.from(
+          new Set(
+            sections.map(
+              (
+                section
+              ) =>
+                section.schoolYear
+            )
+          )
+        ).sort(
+          (
+            first,
+            second
+          ) =>
+            second.localeCompare(
+              first
+            )
+        ),
+      [
+        sections,
+      ]
+    );
 
-        return sections.filter(
+  const availableGrades =
+    useMemo(
+      () =>
+        Array.from(
+          new Set(
+            sections
+              .filter(
+                (
+                  section
+                ) =>
+                  section.schoolYear ===
+                  form.schoolYear
+              )
+              .map(
+                (
+                  section
+                ) =>
+                  section.grade
+              )
+          )
+        ).sort(),
+      [
+        sections,
+        form.schoolYear,
+      ]
+    );
+
+  const availableSections =
+    useMemo(
+      () =>
+        sections
+          .filter(
+            (
+              section
+            ) =>
+              section.schoolYear ===
+                form.schoolYear &&
+              section.grade ===
+                form.grade
+          )
+          .sort(
+            (
+              first,
+              second
+            ) =>
+              first.name.localeCompare(
+                second.name,
+                undefined,
+                {
+                  numeric:
+                    true,
+
+                  sensitivity:
+                    "base",
+                }
+              )
+          ),
+      [
+        sections,
+        form.schoolYear,
+        form.grade,
+      ]
+    );
+
+  const selectedSection =
+    useMemo(
+      () =>
+        sections.find(
           (
             section
           ) =>
-            section.grade ===
-            form.grade
-        );
-      },
+            section.identity ===
+            form.sectionIdentity
+        ) ??
+        null,
       [
         sections,
-        form.grade,
+        form.sectionIdentity,
       ]
     );
 
@@ -235,49 +476,6 @@ function TeacherCreateLearnerPage() {
       keyof LearnerForm,
     value: string
   ) => {
-    if (
-      field ===
-      "grade"
-    ) {
-      setForm(
-        (
-          current
-        ) => ({
-          ...current,
-
-          grade:
-            value as
-              | SupportedGrade
-              | "",
-
-          /*
-           * Section must be selected
-           * again when grade changes.
-           */
-          section:
-            "",
-        })
-      );
-
-      setErrors(
-        (
-          current
-        ) => ({
-          ...current,
-
-          grade:
-            undefined,
-
-          section:
-            undefined,
-        })
-      );
-
-      setError("");
-
-      return;
-    }
-
     setForm(
       (
         current
@@ -300,7 +498,87 @@ function TeacherCreateLearnerPage() {
       })
     );
 
-    setError("");
+    setError(
+      ""
+    );
+  };
+
+  const handleSchoolYearChange = (
+    value: string
+  ) => {
+    setForm(
+      (
+        current
+      ) => ({
+        ...current,
+
+        schoolYear:
+          value,
+
+        grade:
+          "",
+
+        sectionIdentity:
+          "",
+      })
+    );
+
+    setErrors(
+      (
+        current
+      ) => ({
+        ...current,
+
+        schoolYear:
+          undefined,
+
+        grade:
+          undefined,
+
+        section:
+          undefined,
+      })
+    );
+
+    setError(
+      ""
+    );
+  };
+
+  const handleGradeChange = (
+    value: string
+  ) => {
+    setForm(
+      (
+        current
+      ) => ({
+        ...current,
+
+        grade:
+          value,
+
+        sectionIdentity:
+          "",
+      })
+    );
+
+    setErrors(
+      (
+        current
+      ) => ({
+        ...current,
+
+        grade:
+          undefined,
+
+        section:
+          undefined,
+      })
+    );
+
+    setError(
+      ""
+    );
   };
 
   /*
@@ -320,66 +598,58 @@ function TeacherCreateLearnerPage() {
       const lastName =
         form.lastName.trim();
 
-      const section =
-        form.section.trim();
-
       const age =
         Number(
           form.age
         );
 
-      if (!firstName) {
+      if (
+        !firstName
+      ) {
         nextErrors.firstName =
           "First name is required.";
       }
 
-      if (!lastName) {
+      if (
+        !lastName
+      ) {
         nextErrors.lastName =
           "Last name is required.";
       }
 
       if (
-        form.grade !==
-          "1" &&
-        form.grade !==
-          "2"
+        !validSchoolYear(
+          form.schoolYear
+        )
       ) {
-        nextErrors.grade =
-          "Select Grade 1 or Grade 2.";
-      }
-
-      if (!section) {
-        nextErrors.section =
-          "Select a section.";
+        nextErrors.schoolYear =
+          "Choose a school year.";
       }
 
       if (
-        form.grade &&
-        section
+        !normalizeGrade(
+          form.grade
+        )
       ) {
-        const validSection =
-          filteredSections.some(
-            (
-              availableSection
-            ) =>
-              availableSection.name ===
-              section
-          );
+        nextErrors.grade =
+          "Choose a grade.";
+      }
 
-        if (
-          !validSection
-        ) {
-          nextErrors.section =
-            "Select a valid section for this grade.";
-        }
+      if (
+        !selectedSection
+      ) {
+        nextErrors.section =
+          "Choose a registered section.";
       }
 
       if (
         !Number.isInteger(
           age
         ) ||
-        age < 3 ||
-        age > 25
+        age <
+          3 ||
+        age >
+          25
       ) {
         nextErrors.age =
           "Enter a valid age from 3 to 25.";
@@ -407,7 +677,8 @@ function TeacherCreateLearnerPage() {
     async () => {
       if (
         !teacherId ||
-        !validate()
+        !validate() ||
+        !selectedSection
       ) {
         return;
       }
@@ -420,7 +691,9 @@ function TeacherCreateLearnerPage() {
         user.uid !==
           teacherId
       ) {
-        navigate("/");
+        navigate(
+          "/"
+        );
 
         return;
       }
@@ -434,54 +707,169 @@ function TeacherCreateLearnerPage() {
           ""
         );
 
-        await addDoc(
-          collection(
+        const registryReference =
+          doc(
             db,
-            "learners"
-          ),
-          {
-            teacherId:
-              user.uid,
+            "teacherSections",
+            teacherId
+          );
 
-            firstName:
-              form.firstName.trim(),
+        const learnerReference =
+          doc(
+            collection(
+              db,
+              "learners"
+            )
+          );
 
-            lastName:
-              form.lastName.trim(),
+        await runTransaction(
+          db,
+          async (
+            transaction
+          ) => {
+            if (
+              auth.currentUser?.uid !==
+              teacherId
+            ) {
+              throw new Error(
+                "Account changed. Reopen this page."
+              );
+            }
 
-            /*
-             * New learners use the
-             * normalized Grade 1 / 2
-             * values.
-             *
-             * Existing records are not
-             * changed.
-             */
-            grade:
-              form.grade,
+            const registrySnapshot =
+              await transaction.get(
+                registryReference
+              );
 
-            section:
-              form.section.trim(),
+            if (
+              !registrySnapshot.exists()
+            ) {
+              throw new Error(
+                "Load your sections before creating a learner."
+              );
+            }
 
-            age:
+            const registryData =
+              registrySnapshot.data();
+
+            const currentSections =
+              registrySections(
+                registryData.sections
+              );
+
+            const currentSection =
+              currentSections.find(
+                (
+                  section
+                ) =>
+                  section.identity ===
+                  form.sectionIdentity
+              );
+
+            if (
+              !currentSection
+            ) {
+              throw new Error(
+                "Section changed. Reopen this page and choose the section again."
+              );
+            }
+
+            if (
+              currentSection.schoolYear !==
+                form.schoolYear ||
+              currentSection.grade !==
+                normalizeGrade(
+                  form.grade
+                )
+            ) {
+              throw new Error(
+                "Section placement changed. Reopen this page and choose the section again."
+              );
+            }
+
+            const revision =
               Number(
-                form.age
-              ),
+                registryData.revision ??
+                  0
+              );
 
-            status:
-              "active",
+            if (
+              !Number.isInteger(
+                revision
+              ) ||
+              revision <
+                0
+            ) {
+              throw new Error(
+                "Section registry is invalid."
+              );
+            }
 
-            rfidUid:
-              null,
+            transaction.update(
+              registryReference,
+              {
+                revision:
+                  revision +
+                  1,
 
-            guardianIds:
-              [],
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
 
-            createdAt:
-              serverTimestamp(),
+            transaction.set(
+              learnerReference,
+              {
+                teacherId,
 
-            updatedAt:
-              serverTimestamp(),
+                firstName:
+                  form.firstName.trim(),
+
+                lastName:
+                  form.lastName.trim(),
+
+                grade:
+                  currentSection.grade,
+
+                section:
+                  currentSection.name,
+
+                schoolYear:
+                  currentSection.schoolYear,
+
+                age:
+                  Number(
+                    form.age
+                  ),
+
+                status:
+                  "active",
+
+                rfidUid:
+                  null,
+
+                guardianIds:
+                  [],
+
+                activeAssignmentId:
+                  null,
+
+                activeSessionId:
+                  null,
+
+                sectionArchiveId:
+                  null,
+
+                preArchiveStatus:
+                  null,
+
+                createdAt:
+                  serverTimestamp(),
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
           }
         );
 
@@ -509,12 +897,6 @@ function TeacherCreateLearnerPage() {
       }
     };
 
-  /*
-   * =========================
-   * LOADING
-   * =========================
-   */
-
   if (
     loadingAuth
   ) {
@@ -534,45 +916,30 @@ function TeacherCreateLearnerPage() {
 
       <div className="teacher-create-learner-heading">
 
-        <div>
-
-          <button
-            type="button"
-            className="teacher-create-learner-back"
-            onClick={() =>
-              navigate(
-                "/teacher/learners"
-              )
-            }
-          >
-            ← My Learners
-          </button>
-
-          <span className="teacher-create-learner-eyebrow">
-            LEARNER MANAGEMENT
-          </span>
-
-          <h2>
-            Create Learner
-          </h2>
-
-          <p>
-            Add a learner to your Mathalino classroom.
-          </p>
-
-        </div>
-
         <button
           type="button"
-          className="teacher-create-learner-import"
+          className="teacher-create-learner-back"
           onClick={() =>
             navigate(
-              "/teacher/learners/import"
+              "/teacher/learners"
             )
           }
         >
-          Import CSV
+          ← My Learners
         </button>
+
+        <span className="teacher-create-learner-eyebrow">
+          LEARNER MANAGEMENT
+        </span>
+
+        <h2>
+          Create Learner
+        </h2>
+
+        <p>
+          Add a learner to your
+          Mathalino teacher account.
+        </p>
 
       </div>
 
@@ -585,392 +952,448 @@ function TeacherCreateLearnerPage() {
         </div>
       )}
 
-      <section className="teacher-create-learner-card">
+      {!sectionsReady ||
+      sections.length ===
+        0 ? (
+        <section className="teacher-create-learner-card">
 
-        <div className="teacher-create-learner-section-heading">
+          <div className="teacher-create-learner-section-heading">
 
-          <span>
-            LEARNER INFORMATION
-          </span>
+            <span>
+              CLASS PLACEMENT
+            </span>
 
-          <h3>
-            Learner Profile
-          </h3>
+            <h3>
+              No available sections
+            </h3>
 
-          <p>
-            Enter the learner's basic classroom information.
-          </p>
-
-        </div>
-
-        <div className="teacher-create-learner-grid">
-
-          {/* FIRST NAME */}
-
-          <div className="teacher-create-learner-field">
-
-            <label htmlFor="learner-first-name">
-              FIRST NAME
-            </label>
-
-            <input
-              id="learner-first-name"
-              type="text"
-              autoComplete="off"
-              placeholder="First name"
-              value={
-                form.firstName
-              }
-              disabled={
-                saving
-              }
-              onChange={(
-                event
-              ) =>
-                handleChange(
-                  "firstName",
-                  event.target.value
-                )
-              }
-            />
-
-            {errors.firstName && (
-              <small className="error">
-                {
-                  errors.firstName
-                }
-              </small>
-            )}
+            <p>
+              Create an active section with a valid school year before adding learners.
+            </p>
 
           </div>
 
-          {/* LAST NAME */}
+          <div className="teacher-create-learner-actions">
 
-          <div className="teacher-create-learner-field">
-
-            <label htmlFor="learner-last-name">
-              LAST NAME
-            </label>
-
-            <input
-              id="learner-last-name"
-              type="text"
-              autoComplete="off"
-              placeholder="Last name"
-              value={
-                form.lastName
-              }
-              disabled={
-                saving
-              }
-              onChange={(
-                event
-              ) =>
-                handleChange(
-                  "lastName",
-                  event.target.value
-                )
-              }
-            />
-
-            {errors.lastName && (
-              <small className="error">
-                {
-                  errors.lastName
-                }
-              </small>
-            )}
-
-          </div>
-
-          {/* GRADE */}
-
-          <div className="teacher-create-learner-field">
-
-            <label htmlFor="learner-grade">
-              GRADE
-            </label>
-
-            <select
-              id="learner-grade"
-              value={
-                form.grade
-              }
-              disabled={
-                saving
-              }
-              onChange={(
-                event
-              ) =>
-                handleChange(
-                  "grade",
-                  event.target.value
+            <button
+              type="button"
+              className="teacher-create-learner-save"
+              onClick={() =>
+                navigate(
+                  "/teacher/sections"
                 )
               }
             >
+              Manage Sections
+            </button>
 
-              <option value="">
-                Select grade
-              </option>
+          </div>
 
-              <option value="1">
-                Grade 1
-              </option>
+        </section>
+      ) : (
+        <section className="teacher-create-learner-card">
 
-              <option value="2">
-                Grade 2
-              </option>
+          <div className="teacher-create-learner-section-heading">
 
-            </select>
+            <span>
+              LEARNER INFORMATION
+            </span>
 
-            {errors.grade ? (
-              <small className="error">
-                {
-                  errors.grade
+            <h3>
+              Learner Profile
+            </h3>
+
+            <p>
+              Enter the learner's basic classroom information.
+            </p>
+
+          </div>
+
+          <div className="teacher-create-learner-grid">
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-first-name">
+                FIRST NAME
+              </label>
+
+              <input
+                id="learner-first-name"
+                type="text"
+                autoComplete="off"
+                placeholder="First name"
+                value={
+                  form.firstName
                 }
-              </small>
-            ) : (
-              <small>
-                Grade 1 and Grade 2 only.
-              </small>
+                disabled={
+                  saving
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleChange(
+                    "firstName",
+                    event.target.value
+                  )
+                }
+              />
+
+              {errors.firstName && (
+                <small className="error">
+                  {
+                    errors.firstName
+                  }
+                </small>
+              )}
+
+            </div>
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-last-name">
+                LAST NAME
+              </label>
+
+              <input
+                id="learner-last-name"
+                type="text"
+                autoComplete="off"
+                placeholder="Last name"
+                value={
+                  form.lastName
+                }
+                disabled={
+                  saving
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleChange(
+                    "lastName",
+                    event.target.value
+                  )
+                }
+              />
+
+              {errors.lastName && (
+                <small className="error">
+                  {
+                    errors.lastName
+                  }
+                </small>
+              )}
+
+            </div>
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-school-year">
+                SCHOOL YEAR
+              </label>
+
+              <select
+                id="learner-school-year"
+                style={
+                  selectStyle
+                }
+                value={
+                  form.schoolYear
+                }
+                disabled={
+                  saving
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleSchoolYearChange(
+                    event.target.value
+                  )
+                }
+              >
+                <option value="">
+                  Select school year
+                </option>
+
+                {schoolYears.map(
+                  (
+                    schoolYear
+                  ) => (
+                    <option
+                      key={
+                        schoolYear
+                      }
+                      value={
+                        schoolYear
+                      }
+                    >
+                      {schoolYear}
+                    </option>
+                  )
+                )}
+              </select>
+
+              {errors.schoolYear && (
+                <small className="error">
+                  {
+                    errors.schoolYear
+                  }
+                </small>
+              )}
+
+            </div>
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-grade">
+                GRADE
+              </label>
+
+              <select
+                id="learner-grade"
+                style={
+                  selectStyle
+                }
+                value={
+                  form.grade
+                }
+                disabled={
+                  saving ||
+                  !form.schoolYear
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleGradeChange(
+                    event.target.value
+                  )
+                }
+              >
+                <option value="">
+                  Select grade
+                </option>
+
+                {availableGrades.map(
+                  (
+                    grade
+                  ) => (
+                    <option
+                      key={
+                        grade
+                      }
+                      value={
+                        grade
+                      }
+                    >
+                      Grade {grade}
+                    </option>
+                  )
+                )}
+              </select>
+
+              {errors.grade && (
+                <small className="error">
+                  {
+                    errors.grade
+                  }
+                </small>
+              )}
+
+            </div>
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-section">
+                SECTION
+              </label>
+
+              <select
+                id="learner-section"
+                style={
+                  selectStyle
+                }
+                value={
+                  form.sectionIdentity
+                }
+                disabled={
+                  saving ||
+                  !form.grade
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleChange(
+                    "sectionIdentity",
+                    event.target.value
+                  )
+                }
+              >
+                <option value="">
+                  Select section
+                </option>
+
+                {availableSections.map(
+                  (
+                    section
+                  ) => (
+                    <option
+                      key={
+                        section.identity
+                      }
+                      value={
+                        section.identity
+                      }
+                    >
+                      {section.name}
+                    </option>
+                  )
+                )}
+              </select>
+
+              {errors.section && (
+                <small className="error">
+                  {
+                    errors.section
+                  }
+                </small>
+              )}
+
+            </div>
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-age">
+                AGE
+              </label>
+
+              <input
+                id="learner-age"
+                type="number"
+                min="3"
+                max="25"
+                placeholder="Age"
+                value={
+                  form.age
+                }
+                disabled={
+                  saving
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleChange(
+                    "age",
+                    event.target.value
+                  )
+                }
+              />
+
+              {errors.age ? (
+                <small className="error">
+                  {
+                    errors.age
+                  }
+                </small>
+              ) : (
+                <small>
+                  Valid age: 3–25
+                </small>
+              )}
+
+            </div>
+
+          </div>
+
+          <div className="teacher-create-learner-initial">
+
+            <span>
+              INITIAL LEARNER SETTINGS
+            </span>
+
+            <div className="teacher-create-learner-initial-grid">
+
+              <div>
+
+                <small>
+                  STATUS
+                </small>
+
+                <strong>
+                  Active
+                </strong>
+
+              </div>
+
+              <div>
+
+                <small>
+                  RFID CARD
+                </small>
+
+                <strong>
+                  Not linked
+                </strong>
+
+              </div>
+
+              <div>
+
+                <small>
+                  GUARDIAN ACCESS
+                </small>
+
+                <strong>
+                  None
+                </strong>
+
+              </div>
+
+            </div>
+
+            {selectedSection && (
+              <p>
+                Placement: {selectedSection.schoolYear} · Grade {selectedSection.grade} · {selectedSection.name}
+              </p>
             )}
 
           </div>
 
-          {/* SECTION */}
+          <div className="teacher-create-learner-actions">
 
-          <div className="teacher-create-learner-field">
-
-            <label htmlFor="learner-section">
-              SECTION
-            </label>
-
-            <select
-              id="learner-section"
-              value={
-                form.section
+            <button
+              type="button"
+              className="teacher-create-learner-cancel"
+              disabled={
+                saving
               }
+              onClick={() =>
+                navigate(
+                  "/teacher/learners"
+                )
+              }
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              className="teacher-create-learner-save"
               disabled={
                 saving ||
-                sectionsLoading ||
-                !form.grade ||
-                filteredSections.length ===
-                  0
+                !selectedSection
               }
-              onChange={(
-                event
-              ) =>
-                handleChange(
-                  "section",
-                  event.target.value
-                )
-              }
+              onClick={() => {
+                void handleSave();
+              }}
             >
-
-              <option value="">
-                {sectionsLoading
-                  ? "Loading sections..."
-                  : !form.grade
-                    ? "Select grade first"
-                    : filteredSections.length ===
-                        0
-                      ? "No sections available"
-                      : "Select section"}
-              </option>
-
-              {filteredSections.map(
-                (
-                  section
-                ) => (
-                  <option
-                    key={
-                      section.id
-                    }
-                    value={
-                      section.name
-                    }
-                  >
-                    {
-                      section.name
-                    }
-                  </option>
-                )
-              )}
-
-            </select>
-
-            {errors.section ? (
-              <small className="error">
-                {
-                  errors.section
-                }
-              </small>
-            ) : (
-              <small>
-                {form.grade &&
-                filteredSections.length ===
-                  0 &&
-                !sectionsLoading
-                  ? "Create a section first before adding a learner."
-                  : "Sections are filtered by the selected grade."}
-              </small>
-            )}
-
-            {form.grade &&
-              filteredSections.length ===
-                0 &&
-              !sectionsLoading && (
-                <button
-                  type="button"
-                  className="teacher-create-learner-manage-sections"
-                  onClick={() =>
-                    navigate(
-                      "/teacher/sections"
-                    )
-                  }
-                >
-                  Manage Sections
-                </button>
-              )}
+              {saving
+                ? "Saving..."
+                : "Save Learner"}
+            </button>
 
           </div>
 
-          {/* AGE */}
-
-          <div className="teacher-create-learner-field full">
-
-            <label htmlFor="learner-age">
-              AGE
-            </label>
-
-            <input
-              id="learner-age"
-              type="number"
-              min="3"
-              max="25"
-              placeholder="Age"
-              value={
-                form.age
-              }
-              disabled={
-                saving
-              }
-              onChange={(
-                event
-              ) =>
-                handleChange(
-                  "age",
-                  event.target.value
-                )
-              }
-            />
-
-            {errors.age ? (
-              <small className="error">
-                {
-                  errors.age
-                }
-              </small>
-            ) : (
-              <small>
-                Valid age: 3–25
-              </small>
-            )}
-
-          </div>
-
-        </div>
-
-        <div className="teacher-create-learner-initial">
-
-          <span>
-            INITIAL LEARNER SETTINGS
-          </span>
-
-          <div className="teacher-create-learner-initial-grid">
-
-            <div>
-
-              <small>
-                STATUS
-              </small>
-
-              <strong>
-                Active
-              </strong>
-
-            </div>
-
-            <div>
-
-              <small>
-                RFID CARD
-              </small>
-
-              <strong>
-                Not linked
-              </strong>
-
-            </div>
-
-            <div>
-
-              <small>
-                GUARDIAN ACCESS
-              </small>
-
-              <strong>
-                None
-              </strong>
-
-            </div>
-
-          </div>
-
-          <p>
-            After creating the learner, you can link an RFID card,
-            connect guardian access, and assign activities from the
-            learner's profile.
-          </p>
-
-        </div>
-
-        <div className="teacher-create-learner-actions">
-
-          <button
-            type="button"
-            className="teacher-create-learner-cancel"
-            disabled={
-              saving
-            }
-            onClick={() =>
-              navigate(
-                "/teacher/learners"
-              )
-            }
-          >
-            Cancel
-          </button>
-
-          <button
-            type="button"
-            className="teacher-create-learner-save"
-            disabled={
-              saving ||
-              sectionsLoading
-            }
-            onClick={() => {
-              void handleSave();
-            }}
-          >
-            {saving
-              ? "Saving..."
-              : "Save Learner"}
-          </button>
-
-        </div>
-
-      </section>
+        </section>
+      )}
 
     </TeacherLayout>
   );
