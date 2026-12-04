@@ -1353,6 +1353,32 @@ function TeacherImportLearnersPage() {
         0 && (
         <>
 
+          {duplicateCount >
+            0 && (
+            <section
+              className="teacher-import-duplicate-notice"
+              role="status"
+            >
+              <div>
+                <strong>
+                  {
+                    duplicateCount
+                  }{" "}
+                  learner{
+                    duplicateCount ===
+                    1
+                      ? ""
+                      : "s"
+                  } already added
+                </strong>
+
+                <span>
+                  These learners were found in your existing records or duplicated in this CSV, so Mathalino will not add them again.
+                </span>
+              </div>
+            </section>
+          )}
+
           <section className="teacher-import-summary">
 
             <div>
@@ -1400,7 +1426,7 @@ function TeacherImportLearnersPage() {
             <div>
 
               <span>
-                POSSIBLE DUPLICATES
+                ALREADY ADDED / DUPLICATES
               </span>
 
               <strong>
@@ -1667,7 +1693,7 @@ function TeacherImportLearnersPage() {
                               <div className="teacher-import-row-message duplicate">
 
                                 <strong>
-                                  Possible duplicate
+                                  Already added / duplicate
                                 </strong>
 
                                 <span>

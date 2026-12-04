@@ -666,6 +666,38 @@
   cursor: not-allowed;
 }
 
+
+
+.teacher-import-duplicate-notice {
+  margin-bottom: 14px;
+
+  padding: 14px 16px;
+
+  border: 1px solid #eadba9;
+  border-radius: 12px;
+
+  background: #fff9e8;
+}
+
+.teacher-import-duplicate-notice strong {
+  display: block;
+
+  color: #775f12;
+
+  font-size: 12px;
+}
+
+.teacher-import-duplicate-notice span {
+  display: block;
+
+  margin-top: 4px;
+
+  color: #776f54;
+
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 /* =========================
    ERROR
    ========================= */

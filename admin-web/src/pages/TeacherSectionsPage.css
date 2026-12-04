@@ -1256,6 +1256,51 @@
     );
 }
 
+
+
+.teacher-section-name-button {
+  width: fit-content;
+
+  padding: 0;
+
+  border: 0;
+
+  background: transparent;
+
+  color: #17353d;
+
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+
+  text-align: left;
+
+  cursor: pointer;
+}
+
+.teacher-section-name-button:hover {
+  color: #007d72;
+
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.teacher-section-name-button:focus-visible {
+  border-radius: 5px;
+
+  outline:
+    3px
+    solid
+    rgba(
+      0,
+      125,
+      114,
+      0.16
+    );
+
+  outline-offset: 3px;
+}
+
 /* =========================
    RESPONSIVE
    ========================= */

@@ -455,6 +455,12 @@ function TeacherAssignActivityPage() {
     useState(false);
 
   const [
+    sectionConfirmOpen,
+    setSectionConfirmOpen,
+  ] =
+    useState(false);
+
+  const [
     error,
     setError,
   ] =
@@ -2642,7 +2648,9 @@ function TeacherAssignActivityPage() {
    */
 
   const handleSectionAssign =
-    async () => {
+    async (
+      confirmed = false
+    ) => {
       if (
         !selectedActivity ||
         !selectedSection
@@ -2661,21 +2669,19 @@ function TeacherAssignActivityPage() {
         return;
       }
 
-      const confirmed =
-        window.confirm(
-          `Assign "${selectedActivity.title}" to ${eligibleSectionLearners.length} eligible learner${
-            eligibleSectionLearners.length ===
-            1
-              ? ""
-              : "s"
-          } in ${selectedSection.schoolYear} · Grade ${selectedSection.grade} · ${selectedSection.name}?`
-        );
-
       if (
         !confirmed
       ) {
+        setSectionConfirmOpen(
+          true
+        );
+
         return;
       }
+
+      setSectionConfirmOpen(
+        false
+      );
 
       const runId =
         getSectionRunId();
@@ -3805,6 +3811,111 @@ function TeacherAssignActivityPage() {
       {/* =========================
           RESULTS
           ========================= */}
+
+      {sectionConfirmOpen &&
+        selectedActivity &&
+        selectedSection && (
+        <div
+          className="teacher-assign-confirm-backdrop"
+          role="presentation"
+          onMouseDown={() => {
+            if (
+              !assigning
+            ) {
+              setSectionConfirmOpen(
+                false
+              );
+            }
+          }}
+        >
+          <div
+            className="teacher-assign-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-section-assign-confirm-title"
+            onMouseDown={(
+              event
+            ) =>
+              event.stopPropagation()
+            }
+          >
+            <div className="teacher-assign-confirm-icon">
+              ✓
+            </div>
+
+            <span className="teacher-assign-confirm-eyebrow">
+              CONFIRM ASSIGNMENT
+            </span>
+
+            <h3 id="teacher-section-assign-confirm-title">
+              Assign to this section?
+            </h3>
+
+            <p>
+              <strong>
+                {selectedActivity.title}
+              </strong>{" "}
+              will be assigned to{" "}
+              <strong>
+                {
+                  eligibleSectionLearners.length
+                }
+              </strong>{" "}
+              eligible learner{
+                eligibleSectionLearners.length ===
+                1
+                  ? ""
+                  : "s"
+              }.
+            </p>
+
+            <div className="teacher-assign-confirm-note">
+              {selectedSection.schoolYear} · Grade {selectedSection.grade} · {selectedSection.name}
+            </div>
+
+            <div className="teacher-assign-confirm-actions">
+
+              <button
+                type="button"
+                className="teacher-assign-confirm-cancel"
+                disabled={
+                  assigning
+                }
+                onClick={() =>
+                  setSectionConfirmOpen(
+                    false
+                  )
+                }
+              >
+                Go Back
+              </button>
+
+              <button
+                type="button"
+                className="teacher-assign-confirm-primary"
+                disabled={
+                  assigning
+                }
+                onClick={() => {
+                  void handleSectionAssign(
+                    true
+                  );
+                }}
+              >
+                {assigning
+                  ? "Assigning..."
+                  : `Confirm ${eligibleSectionLearners.length} Assignment${
+                      eligibleSectionLearners.length ===
+                      1
+                        ? ""
+                        : "s"
+                    }`}
+              </button>
+
+            </div>
+          </div>
+        </div>
+      )}
 
       {result && (
         <section className="teacher-assign-results-card">

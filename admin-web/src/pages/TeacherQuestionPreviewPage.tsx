@@ -355,6 +355,14 @@ function TeacherQuestionPreviewPage() {
     );
 
   const [
+    cancelConfirmOpen,
+    setCancelConfirmOpen,
+  ] =
+    useState(
+      false
+    );
+
+  const [
     error,
     setError,
   ] =
@@ -776,14 +784,25 @@ function TeacherQuestionPreviewPage() {
         return;
       }
 
-      const confirmed =
-        window.confirm(
-          "Cancel this activity?\n\nThe unsaved activity and its question set will be discarded."
+      setCancelConfirmOpen(
+        true
+      );
+    };
+
+  const confirmCancel =
+    async () => {
+      if (
+        !activity ||
+        !activityId
+      ) {
+        setCancelConfirmOpen(
+          false
         );
 
-      if (
-        !confirmed
-      ) {
+        navigate(
+          "/teacher/activities"
+        );
+
         return;
       }
 
@@ -795,6 +814,10 @@ function TeacherQuestionPreviewPage() {
         user.uid !==
           activity.teacherId
       ) {
+        setCancelConfirmOpen(
+          false
+        );
+
         navigate(
           "/"
         );
@@ -814,11 +837,6 @@ function TeacherQuestionPreviewPage() {
         /*
          * We intentionally UPDATE instead
          * of DELETE.
-         *
-         * Teacher Firestore permissions
-         * allow updating owned activities,
-         * while document deletion is not
-         * currently permitted.
          *
          * libraryVisible:false ensures
          * this cancelled draft will not
@@ -846,6 +864,10 @@ function TeacherQuestionPreviewPage() {
             updatedAt:
               serverTimestamp(),
           }
+        );
+
+        setCancelConfirmOpen(
+          false
         );
 
         navigate(
@@ -1619,6 +1641,88 @@ function TeacherQuestionPreviewPage() {
           )}
 
         </>
+      )}
+
+      {cancelConfirmOpen && (
+        <div
+          className="teacher-question-confirm-backdrop"
+          role="presentation"
+          onMouseDown={() => {
+            if (
+              !cancelling
+            ) {
+              setCancelConfirmOpen(
+                false
+              );
+            }
+          }}
+        >
+          <div
+            className="teacher-question-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-question-cancel-title"
+            onMouseDown={(
+              event
+            ) =>
+              event.stopPropagation()
+            }
+          >
+            <div className="teacher-question-confirm-icon">
+              ×
+            </div>
+
+            <span className="teacher-question-confirm-eyebrow">
+              CANCEL ACTIVITY
+            </span>
+
+            <h3 id="teacher-question-cancel-title">
+              Discard this unsaved activity?
+            </h3>
+
+            <p>
+              The unsaved activity and its current question set will be discarded.
+            </p>
+
+            <div className="teacher-question-confirm-note">
+              This action is intended only for an activity that has not been saved yet.
+            </div>
+
+            <div className="teacher-question-confirm-actions">
+
+              <button
+                type="button"
+                className="teacher-question-confirm-cancel"
+                disabled={
+                  cancelling
+                }
+                onClick={() =>
+                  setCancelConfirmOpen(
+                    false
+                  )
+                }
+              >
+                Keep Editing
+              </button>
+
+              <button
+                type="button"
+                className="teacher-question-confirm-danger"
+                disabled={
+                  cancelling
+                }
+                onClick={() => {
+                  void confirmCancel();
+                }}
+              >
+                {cancelling
+                  ? "Discarding..."
+                  : "Discard Activity"}
+              </button>
+
+            </div>
+          </div>
+        </div>
       )}
 
     </TeacherLayout>

@@ -869,6 +869,68 @@
   cursor: not-allowed;
 }
 
+
+.teacher-account-password-input-wrap {
+  position: relative;
+}
+
+.teacher-account-password-input-wrap input {
+  width: 100%;
+
+  padding-right: 46px;
+}
+
+.teacher-account-password-visibility {
+  position: absolute;
+
+  top: 50%;
+  right: 10px;
+
+  display: grid;
+
+  width: 32px;
+  height: 32px;
+
+  padding: 0;
+
+  transform: translateY(-50%);
+
+  place-items: center;
+
+  border: 0;
+  border-radius: 8px;
+
+  background: transparent;
+
+  color: #708287;
+
+  cursor: pointer;
+}
+
+.teacher-account-password-visibility:hover:not(:disabled) {
+  background: #eef6f4;
+
+  color: #007d72;
+}
+
+.teacher-account-password-visibility:disabled {
+  opacity: 0.45;
+
+  cursor: not-allowed;
+}
+
+.teacher-account-password-visibility svg {
+  width: 18px;
+  height: 18px;
+
+  fill: none;
+
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* =========================
    ACCESSIBILITY
    ========================= */
@@ -878,7 +940,8 @@
 .teacher-account-password-button:focus-visible,
 .teacher-account-modal-close:focus-visible,
 .teacher-account-modal-cancel:focus-visible,
-.teacher-account-modal-confirm:focus-visible {
+.teacher-account-modal-confirm:focus-visible,
+.teacher-account-password-visibility:focus-visible {
   outline:
     3px
     solid

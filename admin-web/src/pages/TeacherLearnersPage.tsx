@@ -6,6 +6,7 @@ import {
 
 import {
   useNavigate,
+  useSearchParams,
 } from "react-router";
 
 import {
@@ -43,6 +44,11 @@ interface Learner {
 
   grade: string;
   section: string;
+  schoolYear: string;
+
+  sectionArchiveId:
+    | string
+    | null;
 
   age: number | null;
 
@@ -136,6 +142,40 @@ function formatRegisteredDate(
 function TeacherLearnersPage() {
   const navigate =
     useNavigate();
+
+  const [
+    searchParams,
+    setSearchParams,
+  ] =
+    useSearchParams();
+
+  const filterSchoolYear =
+    (
+      searchParams.get(
+        "schoolYear"
+      ) ?? ""
+    ).trim();
+
+  const filterGrade =
+    normalizeGrade(
+      searchParams.get(
+        "grade"
+      ) ?? ""
+    );
+
+  const filterSection =
+    (
+      searchParams.get(
+        "section"
+      ) ?? ""
+    ).trim();
+
+  const hasSectionFilter =
+    Boolean(
+      filterSchoolYear &&
+      filterGrade &&
+      filterSection
+    );
 
   const [
     learners,
@@ -254,6 +294,19 @@ function TeacherLearnersPage() {
                                 ""
                             ),
 
+                          schoolYear:
+                            String(
+                              data.schoolYear ??
+                                ""
+                            ),
+
+                          sectionArchiveId:
+                            typeof data.sectionArchiveId ===
+                              "string" &&
+                            data.sectionArchiveId.trim()
+                              ? data.sectionArchiveId
+                              : null,
+
                           age:
                             typeof data.age ===
                             "number"
@@ -352,13 +405,34 @@ function TeacherLearnersPage() {
             .trim()
             .toLowerCase();
 
+        const sectionFiltered =
+          hasSectionFilter
+            ? learners.filter(
+                (
+                  learner
+                ) =>
+                  learner.schoolYear ===
+                    filterSchoolYear &&
+                  normalizeGrade(
+                    learner.grade
+                  ) ===
+                    filterGrade &&
+                  normalizeSectionName(
+                    learner.section
+                  ) ===
+                    normalizeSectionName(
+                      filterSection
+                    )
+              )
+            : learners;
+
         if (
           !normalizedSearch
         ) {
-          return learners;
+          return sectionFiltered;
         }
 
-        return learners.filter(
+        return sectionFiltered.filter(
           (
             learner
           ) => {
@@ -380,6 +454,7 @@ function TeacherLearnersPage() {
                   learner
                 ),
                 learner.section,
+                learner.schoolYear,
                 learner.grade,
                 gradeText,
                 learner.status,
@@ -396,6 +471,10 @@ function TeacherLearnersPage() {
       [
         learners,
         search,
+        hasSectionFilter,
+        filterSchoolYear,
+        filterGrade,
+        filterSection,
       ]
     );
 
@@ -812,6 +891,43 @@ function TeacherLearnersPage() {
       {/* =========================
           SEARCH
           ========================= */}
+
+      {hasSectionFilter && (
+        <section className="teacher-learners-section-filter">
+
+          <div>
+
+            <span>
+              VIEWING SECTION
+            </span>
+
+            <strong>
+              {filterSchoolYear} · Grade {filterGrade} · {filterSection}
+            </strong>
+
+            <p>
+              Showing learners who belong to this section.
+            </p>
+
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSearchParams(
+                {}
+              );
+
+              setSearch(
+                ""
+              );
+            }}
+          >
+            View All Learners
+          </button>
+
+        </section>
+      )}
 
       <section className="teacher-learners-search-card">
 

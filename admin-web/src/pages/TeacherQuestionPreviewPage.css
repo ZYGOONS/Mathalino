@@ -783,3 +783,156 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================
+   CANCEL CONFIRMATION
+   ========================= */
+
+.teacher-question-confirm-backdrop {
+  position: fixed;
+  z-index: 1400;
+  inset: 0;
+
+  display: grid;
+
+  padding: 24px;
+
+  place-items: center;
+
+  background: rgba(22, 43, 47, 0.34);
+
+  backdrop-filter: blur(4px);
+}
+
+.teacher-question-confirm-modal {
+  width: min(430px, 100%);
+
+  padding: 28px;
+
+  border: 1px solid #dce8e5;
+  border-radius: 22px;
+
+  background: #ffffff;
+
+  box-shadow:
+    0 24px 70px
+    rgba(20, 48, 52, 0.2);
+
+  text-align: center;
+}
+
+.teacher-question-confirm-icon {
+  display: grid;
+
+  width: 48px;
+  height: 48px;
+
+  margin: 0 auto 14px;
+
+  place-items: center;
+
+  border-radius: 14px;
+
+  background: #fff0ee;
+
+  color: #a7443d;
+
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.teacher-question-confirm-eyebrow {
+  display: block;
+
+  margin-bottom: 7px;
+
+  color: #a7443d;
+
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.teacher-question-confirm-modal h3 {
+  margin: 0;
+
+  color: #17353d;
+
+  font-size: 22px;
+}
+
+.teacher-question-confirm-modal > p {
+  margin: 10px 0 0;
+
+  color: #64787d;
+
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.teacher-question-confirm-note {
+  margin-top: 18px;
+
+  padding: 12px 14px;
+
+  border: 1px solid #f0d0cd;
+  border-radius: 11px;
+
+  background: #fff6f5;
+
+  color: #8d4a45;
+
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.teacher-question-confirm-actions {
+  display: grid;
+  grid-template-columns:
+    1fr
+    1fr;
+
+  gap: 10px;
+
+  margin-top: 22px;
+}
+
+.teacher-question-confirm-actions button {
+  min-height: 42px;
+
+  border-radius: 999px;
+
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-question-confirm-cancel {
+  border: 1px solid #cad9d6;
+
+  background: #ffffff;
+
+  color: #53676c;
+}
+
+.teacher-question-confirm-danger {
+  border: 1px solid #a7443d;
+
+  background: #a7443d;
+
+  color: #ffffff;
+}
+
+.teacher-question-confirm-actions button:disabled {
+  opacity: 0.55;
+
+  cursor: not-allowed;
+}
+
+@media (max-width: 500px) {
+  .teacher-question-confirm-actions {
+    grid-template-columns: 1fr;
+  }
+}

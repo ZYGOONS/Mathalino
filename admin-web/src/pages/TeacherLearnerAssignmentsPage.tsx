@@ -186,7 +186,6 @@ function cancellable(
       assignment.status
     ) ===
       "assigned" &&
-    !assignment.hasStarted &&
     !assignment.currentSessionId
   );
 }
@@ -1941,15 +1940,6 @@ function TeacherLearnerAssignmentsPage() {
             }
 
             if (
-              assignmentData.hasStarted ===
-              true
-            ) {
-              throw new Error(
-                "This assignment has already started and can no longer be cancelled here."
-              );
-            }
-
-            if (
               typeof assignmentData.currentSessionId ===
                 "string" &&
               assignmentData.currentSessionId.trim()
@@ -2308,7 +2298,7 @@ function TeacherLearnerAssignmentsPage() {
               ) ===
                 "assigned" && (
               <div className="teacher-assignment-instruction">
-                This assignment has already started or is connected to a session and can no longer be cancelled from this screen.
+                This assignment is still connected to a learning session and cannot be cancelled until that session is stopped.
               </div>
             )}
 

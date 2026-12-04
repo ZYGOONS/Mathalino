@@ -1,0 +1,1679 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      );
+    }
+
+    function hasRole(role) {
+      return signedIn()
+        && userProfile().data.role == role;
+    }
+
+    function ownsTeacherResource(data) {
+      return hasRole('teacher')
+        && data.teacherId == request.auth.uid;
+    }
+
+    function guardianLinkId(learnerId) {
+      return request.auth.uid + '_' + learnerId;
+    }
+
+    function isLinkedGuardian(learnerId) {
+     return hasRole('guardian')
+    && exists(
+      /databases/$(database)/documents/guardianLinks/$(guardianLinkId(learnerId))
+    )
+    && get(
+      /databases/$(database)/documents/guardianLinks/$(guardianLinkId(learnerId))
+    ).data.status == 'active'
+    && get(
+      /databases/$(database)/documents/guardianLinks/$(guardianLinkId(learnerId))
+    ).data.learnerId == learnerId
+    && get(
+      /databases/$(database)/documents/guardianLinks/$(guardianLinkId(learnerId))
+    ).data.guardianId == request.auth.uid
+    && get(
+      /databases/$(database)/documents/guardianLinks/$(guardianLinkId(learnerId))
+    ).data.teacherId == get(
+      /databases/$(database)/documents/learners/$(learnerId)
+    ).data.teacherId;
+}
+
+    function isAuthorizedDevice(boardId) {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/devices/$(boardId)
+        )
+        && get(
+          /databases/$(database)/documents/devices/$(boardId)
+        ).data.authUid == request.auth.uid
+        && get(
+          /databases/$(database)/documents/devices/$(boardId)
+        ).data.boardId == boardId
+        && get(
+          /databases/$(database)/documents/devices/$(boardId)
+        ).data.enabled == true;
+    }
+
+    /*
+     * =========================
+     * TEACHER PASSWORD RESET
+     * =========================
+     */
+
+    match /teacherResetAccess/{emailHash} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    /*
+     * =========================
+     * USERS
+     * =========================
+     */
+
+    match /users/{userId} {
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.role in [
+          'teacher',
+          'guardian'
+        ];
+
+      allow read: if signedIn()
+        && (
+          request.auth.uid == userId
+          || hasRole('admin')
+        );
+
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.uid
+          == resource.data.uid
+        && request.resource.data.role
+          == resource.data.role;
+
+      allow delete: if signedIn()
+        && request.auth.uid == userId;
+    }
+
+    /*
+     * =========================
+     * OLD TEACHER SECTIONS
+     *
+     * KEEP FOR COMPATIBILITY
+     * WITH EXISTING FEATURES
+     * =========================
+     */
+
+    match /teacherSections/{teacherId} {
+
+      allow get: if hasRole('teacher')
+        && request.auth.uid == teacherId;
+
+      allow create, update:
+        if hasRole('teacher')
+        && request.auth.uid == teacherId
+        && request.resource.data.keys().hasOnly([
+          'sections',
+          'revision',
+          'updatedAt'
+        ])
+        && request.resource.data.sections is list
+        && request.resource.data.sections.size() <= 200
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 0
+        && request.resource.data.updatedAt
+          == request.time;
+
+      allow list, delete: if false;
+    }
+
+    /*
+     * =========================
+     * NEW SECTIONS COLLECTION
+     *
+     * USED BY MANAGE SECTIONS
+     * =========================
+     */
+
+    match /sections/{sectionId} {
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        );
+
+      allow read:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId;
+
+      allow delete:
+        if ownsTeacherResource(
+          resource.data
+        );
+    }
+
+    /*
+     * =========================
+     * LEARNERS
+     * =========================
+     */
+
+    match /learners/{learnerId} {
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        );
+
+      allow read:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || isLinkedGuardian(
+          learnerId
+        )
+        || hasRole(
+          'admin'
+        );
+
+      allow update, delete:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId;
+    }
+
+    /*
+     * =========================
+     * ACTIVITIES
+     * =========================
+     */
+
+    match /activities/{activityId} {
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        );
+
+      allow read:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId;
+
+      allow delete:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && resource.data.get(
+          'trashed',
+          false
+        ) == true
+        && resource.data.get(
+          'libraryVisible',
+          true
+        ) == true;
+    }
+
+    /*
+     * =========================
+     * ASSIGNMENT RECEIPTS
+     * =========================
+     */
+
+    match /assignmentReceipts/{teacherId}/runs/{runId}/learners/{learnerId} {
+
+      allow get:
+        if hasRole(
+          'teacher'
+        )
+        && request.auth.uid
+          == teacherId;
+
+      allow create:
+        if hasRole(
+          'teacher'
+        )
+        && request.auth.uid
+          == teacherId
+        && request.resource.data.keys().hasOnly([
+          'assignmentId',
+          'activityId',
+          'createdAt'
+        ])
+        && request.resource.data.assignmentId
+          == runId + '_' + learnerId
+        && request.resource.data.createdAt
+          == request.time
+        && getAfter(
+          /databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)
+        ).data.teacherId
+          == teacherId
+        && getAfter(
+          /databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)
+        ).data.learnerId
+          == learnerId
+        && getAfter(
+          /databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)
+        ).data.activityId
+          == request.resource.data.activityId
+        && getAfter(
+          /databases/$(database)/documents/learners/$(learnerId)
+        ).data.activeAssignmentId
+          == request.resource.data.assignmentId;
+
+      allow list, update, delete:
+        if false;
+    }
+
+    /*
+     * =========================
+     * ASSIGNMENTS
+     * =========================
+     */
+
+    match /assignments/{assignmentId} {
+
+      function claimsLearner() {
+
+        let learner =
+          get(
+            /databases/$(database)/documents/learners/$(request.resource.data.learnerId)
+          );
+
+        let previous =
+          learner.data.get(
+            'activeAssignmentId',
+            null
+          );
+
+        return getAfter(
+          /databases/$(database)/documents/learners/$(request.resource.data.learnerId)
+        ).data.activeAssignmentId
+          == assignmentId
+          && (
+            previous == null
+            || !exists(
+              /databases/$(database)/documents/assignments/$(previous)
+            )
+            || !(
+              get(
+                /databases/$(database)/documents/assignments/$(previous)
+              ).data.status in [
+                'assigned',
+                'in_progress'
+              ]
+            )
+          );
+      }
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        )
+        && claimsLearner()
+        && get(
+          /databases/$(database)/documents/learners/$(request.resource.data.learnerId)
+        ).data.teacherId
+          == request.auth.uid;
+
+      /*
+       * Exact document reads are also used
+       * by teacher transactions before a
+       * deterministic assignment document
+       * exists.
+       *
+       * Permit a teacher to read:
+       * - a missing assignment ID that the
+       *   transaction is about to create; or
+       * - an existing assignment they own.
+       *
+       * Do not expose another teacher's
+       * existing assignment.
+       */
+      allow get:
+        if (
+          hasRole(
+            'teacher'
+          )
+          && (
+            !exists(
+              /databases/$(database)/documents/assignments/$(assignmentId)
+            )
+            || resource.data.teacherId
+              == request.auth.uid
+          )
+        )
+        || (
+          signedIn()
+          && exists(
+            /databases/$(database)/documents/assignments/$(assignmentId)
+          )
+          && isLinkedGuardian(
+            resource.data.learnerId
+          )
+        );
+
+      allow list:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || isLinkedGuardian(
+          resource.data.learnerId
+        );
+
+      allow update, delete:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data.learnerId
+          == resource.data.learnerId;
+    }
+
+    /*
+     * =========================
+     * RECOMMENDATIONS
+     * =========================
+     */
+
+    match /recommendations/{learnerId} {
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        )
+        && request.resource.data.learnerId
+          == learnerId
+        && request.resource.data.status
+          == 'pending'
+        && get(
+          /databases/$(database)/documents/learners/$(learnerId)
+        ).data.teacherId
+          == request.auth.uid;
+
+      allow read:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || (
+          isLinkedGuardian(
+            learnerId
+          )
+          && resource.data.learnerId
+            == learnerId
+          && resource.data.status in [
+            'approved',
+            'adjusted'
+          ]
+        );
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data.learnerId
+          == resource.data.learnerId
+        && request.resource.data.status in [
+          'pending',
+          'approved',
+          'adjusted',
+          'dismissed'
+        ];
+
+      allow delete:
+        if ownsTeacherResource(
+          resource.data
+        );
+    }
+
+    /*
+     * =========================
+     * RECOMMENDATION TOPICS
+     * =========================
+     */
+
+    match /recommendations/{learnerId}/topics/{topicId} {
+
+      function ownsLearner() {
+
+        return hasRole(
+          'teacher'
+        )
+        && get(
+          /databases/$(database)/documents/learners/$(learnerId)
+        ).data.teacherId
+          == request.auth.uid;
+      }
+
+      function validTopic() {
+
+        return (
+          topicId == 'addition'
+          && request.resource.data.topic
+            == 'Addition'
+        )
+        || (
+          topicId == 'subtraction'
+          && request.resource.data.topic
+            == 'Subtraction'
+        )
+        || (
+          topicId == 'number_sense'
+          && request.resource.data.topic
+            == 'Number Sense'
+        );
+      }
+
+      allow read:
+        if ownsLearner()
+        || (
+          isLinkedGuardian(
+            learnerId
+          )
+          && resource.data.status in [
+            'approved',
+            'adjusted'
+          ]
+        );
+
+      allow create:
+        if ownsLearner()
+        && validTopic()
+        && request.resource.data.teacherId
+          == request.auth.uid
+        && request.resource.data.learnerId
+          == learnerId
+        && request.resource.data.status
+          == 'pending';
+
+      allow update:
+        if ownsLearner()
+        && validTopic()
+        && resource.data.teacherId
+          == request.auth.uid
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data.learnerId
+          == learnerId
+        && request.resource.data.status in [
+          'pending',
+          'approved',
+          'adjusted',
+          'dismissed'
+        ];
+
+      allow delete:
+        if false;
+    }
+
+    /*
+     * =========================
+     * RECOMMENDATION HISTORY
+     * =========================
+     */
+
+    match /recommendations/{learnerId}/history/{historyId} {
+
+      function ownsHistoryLearner() {
+
+        return hasRole(
+          'teacher'
+        )
+        && get(
+          /databases/$(database)/documents/learners/$(learnerId)
+        ).data.teacherId
+          == request.auth.uid;
+      }
+
+      function validHistory() {
+
+        return request.resource.data.teacherId
+          == request.auth.uid
+          && request.resource.data.learnerId
+            == learnerId
+          && request.resource.data.sourceAssignmentId
+            == historyId
+          && request.resource.data.topic in [
+            'Addition',
+            'Subtraction',
+            'Number Sense'
+          ]
+          && request.resource.data.status in [
+            'pending',
+            'approved',
+            'adjusted',
+            'dismissed'
+          ];
+      }
+
+      allow read:
+        if ownsHistoryLearner();
+
+      allow create:
+        if ownsHistoryLearner()
+        && validHistory();
+
+      allow update:
+        if ownsHistoryLearner()
+        && validHistory()
+        && request.resource.data.topic
+          == resource.data.topic
+        && request.resource.data.createdAt
+          == resource.data.createdAt
+        && resource.data.status
+          == 'pending';
+
+      allow delete:
+        if false;
+    }
+
+    /*
+     * =========================
+     * INVITATIONS
+     * =========================
+     */
+
+    match /invitations/{code} {
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        )
+        && request.resource.data.code
+          == code
+        && request.resource.data.status
+          == 'active';
+
+      /*
+       * Teacher transactions check whether
+       * a generated invitation already exists.
+       */
+      allow get:
+        if hasRole(
+          'teacher'
+        )
+        || (
+          hasRole(
+            'guardian'
+          )
+          && resource.data.status
+            == 'active'
+          && request.time
+            < resource.data.expiresAt
+        );
+
+      allow list:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow update, delete:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data.learnerId
+          == resource.data.learnerId;
+    }
+
+    /*
+     * =========================
+     * GUARDIAN REQUESTS
+     * =========================
+     */
+
+    match /guardianRequests/{requestId} {
+
+      allow create:
+        if hasRole(
+          'guardian'
+        )
+        && request.resource.data.guardianId
+          == request.auth.uid
+        && request.resource.data.status
+          == 'pending'
+        && request.resource.data.relationship in [
+          'Mother',
+          'Father',
+          'Guardian',
+          'Other'
+        ]
+        && exists(
+          /databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)
+        )
+        && get(
+          /databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)
+        ).data.status
+          == 'active'
+        && request.time
+          < get(
+            /databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)
+          ).data.expiresAt
+        && get(
+          /databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)
+        ).data.teacherId
+          == request.resource.data.teacherId
+        && get(
+          /databases/$(database)/documents/invitations/$(request.resource.data.invitationCode)
+        ).data.learnerId
+          == request.resource.data.learnerId;
+
+      allow read:
+        if signedIn()
+        && (
+          resource.data.guardianId
+            == request.auth.uid
+          || resource.data.teacherId
+            == request.auth.uid
+        );
+
+      allow update:
+        if hasRole(
+          'teacher'
+        )
+        && resource.data.teacherId
+          == request.auth.uid
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data.guardianId
+          == resource.data.guardianId
+        && request.resource.data.learnerId
+          == resource.data.learnerId
+        && request.resource.data.status in [
+          'approved',
+          'rejected'
+        ];
+
+      allow delete:
+        if signedIn()
+        && (
+          resource.data.guardianId
+            == request.auth.uid
+          || resource.data.teacherId
+            == request.auth.uid
+        );
+    }
+
+    /*
+     * =========================
+     * GUARDIAN LINKS
+     * =========================
+     */
+
+    match /guardianLinks/{linkId} {
+  function ownsLinkedLearner(data) {
+    return get(
+      /databases/$(database)/documents/learners/$(data.learnerId)
+    ).data.teacherId == request.auth.uid;
+  }
+
+  function approvedRequest(data) {
+    let before = get(
+      /databases/$(database)/documents/guardianRequests/$(data.requestId)
+    ).data;
+
+    let after = getAfter(
+      /databases/$(database)/documents/guardianRequests/$(data.requestId)
+    ).data;
+
+    return before.status == 'pending'
+      && after.status == 'approved'
+      && before.teacherId == request.auth.uid
+      && before.guardianId == data.guardianId
+      && before.learnerId == data.learnerId
+      && after.teacherId == before.teacherId
+      && after.guardianId == before.guardianId
+      && after.learnerId == before.learnerId;
+  }
+
+  allow create: if hasRole('teacher')
+    && request.resource.data.teacherId == request.auth.uid
+    && ownsLinkedLearner(request.resource.data)
+    && approvedRequest(request.resource.data)
+    && linkId == request.resource.data.guardianId
+      + '_' + request.resource.data.learnerId
+    && request.resource.data.status == 'active';
+
+  /*
+   * Teacher approval transactions read the
+   * exact guardian-link ID before deciding
+   * whether to create or update it.
+   *
+   * A missing link must therefore be
+   * readable by a signed-in teacher, while
+   * existing links remain restricted to the
+   * linked guardian or owning teacher.
+   */
+  allow get: if (
+      hasRole('teacher')
+      && (
+        !exists(
+          /databases/$(database)/documents/guardianLinks/$(linkId)
+        )
+        || resource.data.teacherId == request.auth.uid
+      )
+    )
+    || (
+      signedIn()
+      && exists(
+        /databases/$(database)/documents/guardianLinks/$(linkId)
+      )
+      && (
+        resource.data.guardianId == request.auth.uid
+        || resource.data.teacherId == request.auth.uid
+      )
+    );
+
+  allow list: if signedIn()
+    && (
+      resource.data.guardianId == request.auth.uid
+      || resource.data.teacherId == request.auth.uid
+    );
+
+  allow update: if hasRole('teacher')
+    && resource.data.teacherId == request.auth.uid
+    && ownsLinkedLearner(resource.data)
+    && request.resource.data.teacherId == resource.data.teacherId
+    && request.resource.data.guardianId == resource.data.guardianId
+    && request.resource.data.learnerId == resource.data.learnerId
+    && linkId == request.resource.data.guardianId
+      + '_' + request.resource.data.learnerId
+    && approvedRequest(request.resource.data);
+
+  allow delete: if hasRole('teacher')
+    && resource.data.teacherId == request.auth.uid
+    && ownsLinkedLearner(resource.data);
+}
+
+    /*
+     * =========================
+     * BOARD QR TOKENS
+     * =========================
+     */
+
+    match /boardQrTokens/{code} {
+
+      allow get:
+        if hasRole(
+          'teacher'
+        )
+        && code.matches(
+          '[A-F0-9]{32}'
+        );
+
+      allow list, write:
+        if false;
+    }
+
+    /*
+     * =========================
+     * BOARD HELPERS
+     * =========================
+     */
+
+    function boardIdle(boardId) {
+
+      return !exists(
+        /databases/$(database)/documents/boards/$(boardId)
+      )
+      || (
+        get(
+          /databases/$(database)/documents/boards/$(boardId)
+        ).data.status
+          != 'in_session'
+        && get(
+          /databases/$(database)/documents/boards/$(boardId)
+        ).data.get(
+          'currentSessionId',
+          null
+        ) == null
+      );
+    }
+
+    function validPairing(boardId) {
+
+      let claim =
+        getAfter(
+          /databases/$(database)/documents/boardPairingClaims/$(boardId + '_' + request.auth.uid)
+        ).data;
+
+      let code =
+        get(
+          /databases/$(database)/documents/boardQrTokens/$(claim.code)
+        ).data;
+
+      return hasRole(
+        'teacher'
+      )
+      && claim.teacherId
+        == request.auth.uid
+      && claim.boardId
+        == boardId
+      && claim.updatedAt
+        == request.time
+      && code.boardId
+        == boardId
+      && code.enabled
+        == true
+      && boardIdle(
+        boardId
+      )
+      && (
+        !exists(
+          /databases/$(database)/documents/boards/$(boardId)
+        )
+        || get(
+          /databases/$(database)/documents/boards/$(boardId)
+        ).data.linked
+          == false
+      );
+    }
+
+    /*
+     * =========================
+     * BOARD PAIRING CLAIMS
+     * =========================
+     */
+
+    match /boardPairingClaims/{claimId} {
+
+      allow read, delete:
+        if false;
+
+      allow create, update:
+        if hasRole(
+          'teacher'
+        )
+        && request.resource.data.keys().hasOnly([
+          'boardId',
+          'teacherId',
+          'code',
+          'updatedAt'
+        ])
+        && request.resource.data.code is string
+        && request.resource.data.code.matches(
+          '[A-F0-9]{32}'
+        )
+        && claimId
+          == request.resource.data.boardId
+            + '_'
+            + request.auth.uid
+        && validPairing(
+          request.resource.data.boardId
+        )
+        && getAfter(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.teacherId
+          == request.auth.uid
+        && getAfter(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.linked
+          == true;
+    }
+
+    /*
+     * =========================
+     * DEVICES
+     * =========================
+     */
+
+    match /devices/{boardId} {
+
+      allow get:
+        if isAuthorizedDevice(
+          boardId
+        )
+        || ownsTeacherResource(
+          resource.data
+        )
+        || hasRole(
+          'admin'
+        );
+
+      allow list:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || hasRole(
+          'admin'
+        );
+
+      allow create, delete:
+        if false;
+
+      allow update:
+        if hasRole(
+          'teacher'
+        )
+        && request.resource.data
+          .diff(
+            resource.data
+          )
+          .affectedKeys()
+          .hasOnly([
+            'teacherId',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt
+          == request.time
+        && boardIdle(
+          boardId
+        )
+        && (
+          (
+            validPairing(
+              boardId
+            )
+            && resource.data.enabled
+              == true
+            && resource.data.boardId
+              == boardId
+            && resource.data.teacherId in [
+              '',
+              request.auth.uid
+            ]
+            && request.resource.data.teacherId
+              == request.auth.uid
+            && getAfter(
+              /databases/$(database)/documents/boards/$(boardId)
+            ).data.teacherId
+              == request.auth.uid
+            && getAfter(
+              /databases/$(database)/documents/boards/$(boardId)
+            ).data.linked
+              == true
+          )
+          ||
+          (
+            resource.data.teacherId
+              == request.auth.uid
+            && request.resource.data.teacherId
+              == ''
+            && get(
+              /databases/$(database)/documents/boards/$(boardId)
+            ).data.teacherId
+              == request.auth.uid
+            && getAfter(
+              /databases/$(database)/documents/boards/$(boardId)
+            ).data.linked
+              == false
+          )
+        );
+    }
+
+    /*
+     * =========================
+     * BOARDS
+     * =========================
+     */
+
+    match /boards/{boardId} {
+
+      function linkedWithCode() {
+
+        return validPairing(
+          boardId
+        )
+        && request.resource.data.keys().hasOnly([
+          'teacherId',
+          'name',
+          'room',
+          'linked',
+          'enabled',
+          'status',
+          'currentSessionId',
+          'lastSeenAt',
+          'registeredAt',
+          'updatedAt'
+        ])
+        && request.resource.data.teacherId
+          == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size()
+          > 0
+        && request.resource.data.name.size()
+          <= 80
+        && request.resource.data.room is string
+        && request.resource.data.room.size()
+          <= 80
+        && request.resource.data.linked
+          == true
+        && request.resource.data.enabled
+          == true
+        && request.resource.data.status
+          == 'available'
+        && request.resource.data.currentSessionId
+          == null
+        && request.resource.data.lastSeenAt
+          == null
+        && request.resource.data.updatedAt
+          == request.time
+        && get(
+          /databases/$(database)/documents/devices/$(boardId)
+        ).data.enabled
+          == true
+        && get(
+          /databases/$(database)/documents/devices/$(boardId)
+        ).data.boardId
+          == boardId
+        && getAfter(
+          /databases/$(database)/documents/devices/$(boardId)
+        ).data.teacherId
+          == request.auth.uid;
+      }
+
+      allow create:
+        if linkedWithCode();
+
+      allow delete:
+        if false;
+
+      allow get:
+        if hasRole(
+          'teacher'
+        )
+        || isAuthorizedDevice(
+          boardId
+        );
+
+      allow list:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || isAuthorizedDevice(
+          boardId
+        );
+
+      allow update:
+        if linkedWithCode();
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && resource.data.linked
+          == true
+        && boardIdle(
+          boardId
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data
+          .diff(
+            resource.data
+          )
+          .affectedKeys()
+          .hasOnly([
+            'linked',
+            'enabled',
+            'status',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt
+          == request.time
+        && (
+          (
+            request.resource.data.linked
+              == false
+            && request.resource.data.enabled
+              == false
+            && request.resource.data.status
+              == 'unlinked'
+            && getAfter(
+              /databases/$(database)/documents/devices/$(boardId)
+            ).data.teacherId
+              == ''
+          )
+          ||
+          (
+            request.resource.data.linked
+              == true
+            && (
+              (
+                request.resource.data.enabled
+                  == false
+                && request.resource.data.status
+                  == 'inactive'
+              )
+              ||
+              (
+                request.resource.data.enabled
+                  == true
+                && request.resource.data.status
+                  == 'available'
+              )
+            )
+          )
+        );
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && resource.data.linked
+          == true
+        && resource.data.enabled
+          == true
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data
+          .diff(
+            resource.data
+          )
+          .affectedKeys()
+          .hasOnly([
+            'status',
+            'currentSessionId',
+            'lastSeenAt',
+            'updatedAt'
+          ])
+        && (
+          (
+            request.resource.data.status
+              == 'in_session'
+            && request.resource.data.currentSessionId
+              is string
+            && getAfter(
+              /databases/$(database)/documents/liveSessions/$(request.resource.data.currentSessionId)
+            ).data.boardId
+              == boardId
+            && getAfter(
+              /databases/$(database)/documents/liveSessions/$(request.resource.data.currentSessionId)
+            ).data.teacherId
+              == request.auth.uid
+            && getAfter(
+              /databases/$(database)/documents/liveSessions/$(request.resource.data.currentSessionId)
+            ).data.status
+              == 'active'
+            && (
+              resource.data.currentSessionId
+                == null
+              || resource.data.currentSessionId
+                == request.resource.data.currentSessionId
+            )
+          )
+          ||
+          (
+            request.resource.data.status
+              == 'available'
+            && request.resource.data.currentSessionId
+              == null
+            && (
+              resource.data.currentSessionId
+                == null
+              || getAfter(
+                /databases/$(database)/documents/liveSessions/$(resource.data.currentSessionId)
+              ).data.status
+                != 'active'
+            )
+          )
+        );
+    }
+
+    /*
+     * =========================
+     * DEVICE ACCOUNTS
+     * =========================
+     */
+
+    match /deviceAccounts/{uid} {
+      allow read, write:
+        if false;
+    }
+
+    /*
+     * =========================
+     * BOARD TELEMETRY
+     * =========================
+     */
+
+    match /boardTelemetry/{boardId} {
+
+      allow read:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow create, update:
+        if isAuthorizedDevice(
+          boardId
+        )
+        && request.resource.data.boardId
+          == boardId
+        && request.resource.data.teacherId
+          == get(
+            /databases/$(database)/documents/devices/$(boardId)
+          ).data.teacherId
+        && request.resource.data.keys().hasOnly([
+          'teacherId',
+          'boardId',
+          'sessionId',
+          'displayText',
+          'lastSeenAt'
+        ])
+        && request.resource.data.sessionId
+          is string
+        && request.resource.data.displayText
+          is string
+        && request.resource.data.displayText.size()
+          <= 1000
+        && request.resource.data.lastSeenAt
+          is timestamp;
+
+      allow delete:
+        if false;
+    }
+
+    /*
+     * =========================
+     * LIVE SESSIONS
+     * =========================
+     */
+
+    match /liveSessions/{sessionId} {
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        )
+        && get(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.teacherId
+          == request.auth.uid
+        && get(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.linked
+          == true
+        && get(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.enabled
+          == true
+        && get(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.status
+          == 'available'
+        && getAfter(
+          /databases/$(database)/documents/boards/$(request.resource.data.boardId)
+        ).data.currentSessionId
+          == sessionId;
+
+      allow read:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || (
+          resource.data.boardId is string
+          && isAuthorizedDevice(
+            resource.data.boardId
+          )
+          && resource.data.teacherId
+            == get(
+              /databases/$(database)/documents/devices/$(resource.data.boardId)
+            ).data.teacherId
+        );
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId
+        && request.resource.data.boardId
+          == resource.data.boardId
+        && (
+          request.resource.data.status
+            != 'active'
+          ||
+          (
+            getAfter(
+              /databases/$(database)/documents/boards/$(resource.data.boardId)
+            ).data.teacherId
+              == request.auth.uid
+            && getAfter(
+              /databases/$(database)/documents/boards/$(resource.data.boardId)
+            ).data.linked
+              == true
+            && getAfter(
+              /databases/$(database)/documents/boards/$(resource.data.boardId)
+            ).data.currentSessionId
+              == sessionId
+          )
+        );
+
+      allow delete:
+        if false;
+
+      /*
+       * =========================
+       * SESSION RESPONSES
+       * =========================
+       */
+
+      match /responses/{responseId} {
+
+        function parentSession() {
+          return get(
+            /databases/$(database)/documents/liveSessions/$(sessionId)
+          );
+        }
+
+        allow create:
+          if ownsTeacherResource(
+            request.resource.data
+          )
+          && request.resource.data.sessionId
+            == sessionId;
+
+        allow read:
+          if (
+            hasRole(
+              'teacher'
+            )
+            && parentSession().data.teacherId
+              == request.auth.uid
+            && resource.data.sessionId
+              == sessionId
+          )
+          ||
+          (
+            parentSession().data.boardId
+              is string
+            && isAuthorizedDevice(
+              parentSession().data.boardId
+            )
+            && parentSession().data.teacherId
+              == get(
+                /databases/$(database)/documents/devices/$(parentSession().data.boardId)
+              ).data.teacherId
+            && resource.data.sessionId
+              == sessionId
+          );
+
+        allow delete:
+          if hasRole(
+            'teacher'
+          )
+          && parentSession().data.teacherId
+            == request.auth.uid
+          && resource.data.sessionId
+            == sessionId;
+
+        allow update:
+          if hasRole(
+            'teacher'
+          )
+          && parentSession().data.teacherId
+            == request.auth.uid
+          && resource.data.sessionId
+            == sessionId
+          && request.resource.data.sessionId
+            == resource.data.sessionId
+          && request.resource.data.teacherId
+            == resource.data.teacherId;
+      }
+    }
+
+    /*
+     * =========================
+     * RFID CARDS
+     * =========================
+     */
+
+    match /rfidCards/{cardUid} {
+
+      function registeredDevice() {
+
+        return signedIn()
+          && exists(
+            /databases/$(database)/documents/deviceAccounts/$(request.auth.uid)
+          )
+          && isAuthorizedDevice(
+            get(
+              /databases/$(database)/documents/deviceAccounts/$(request.auth.uid)
+            ).data.boardId
+          )
+          && get(
+            /databases/$(database)/documents/devices/$(get(/databases/$(database)/documents/deviceAccounts/$(request.auth.uid)).data.boardId)
+          ).data.teacherId
+            != ''
+          && (
+            !exists(
+              /databases/$(database)/documents/rfidCards/$(cardUid)
+            )
+            || resource.data.teacherId
+              == get(
+                /databases/$(database)/documents/devices/$(get(/databases/$(database)/documents/deviceAccounts/$(request.auth.uid)).data.boardId)
+              ).data.teacherId
+          );
+      }
+
+      allow create:
+        if ownsTeacherResource(
+          request.resource.data
+        );
+
+      allow get:
+        if hasRole(
+          'teacher'
+        )
+        || registeredDevice();
+
+      allow list:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow update, delete:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data.teacherId
+          == resource.data.teacherId;
+    }
+
+    /*
+     * =========================
+     * ANSWER SUBMISSIONS
+     * =========================
+     */
+
+    match /answerSubmissions/{submissionId} {
+
+      allow create:
+        if isAuthorizedDevice(
+          request.resource.data.boardId
+        )
+        && request.resource.data.teacherId
+          == get(
+            /databases/$(database)/documents/devices/$(request.resource.data.boardId)
+          ).data.teacherId
+        && request.resource.data.keys().hasOnly([
+          'teacherId',
+          'boardId',
+          'sessionId',
+          'questionNumber',
+          'expectedAttempt',
+          'answer',
+          'responseTimeMillis',
+          'setupMistakes',
+          'status'
+        ])
+        && (
+          !(
+            'setupMistakes'
+            in request.resource.data
+          )
+          ||
+          (
+            request.resource.data.setupMistakes
+              is int
+            && request.resource.data.setupMistakes
+              >= 0
+          )
+        )
+        && request.resource.data.sessionId
+          is string
+        && request.resource.data.questionNumber
+          is int
+        && request.resource.data.questionNumber
+          >= 1
+        && request.resource.data.questionNumber
+          <= 100
+        && request.resource.data.expectedAttempt
+          is int
+        && request.resource.data.expectedAttempt
+          >= 1
+        && request.resource.data.expectedAttempt
+          <= 3
+        && request.resource.data.answer
+          is int
+        && request.resource.data.answer
+          >= 0
+        && request.resource.data.answer
+          <= 50
+        && request.resource.data.responseTimeMillis
+          is int
+        && request.resource.data.responseTimeMillis
+          >= 0
+        && request.resource.data.status
+          == 'pending'
+        && get(
+          /databases/$(database)/documents/liveSessions/$(request.resource.data.sessionId)
+        ).data.boardId
+          == request.resource.data.boardId
+        && get(
+          /databases/$(database)/documents/liveSessions/$(request.resource.data.sessionId)
+        ).data.teacherId
+          == request.resource.data.teacherId;
+
+      allow get:
+        if ownsTeacherResource(
+          resource.data
+        )
+        || (
+          isAuthorizedDevice(
+            resource.data.boardId
+          )
+          && resource.data.teacherId
+            == get(
+              /databases/$(database)/documents/devices/$(resource.data.boardId)
+            ).data.teacherId
+        );
+
+      allow list:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow update:
+        if ownsTeacherResource(
+          resource.data
+        )
+        && request.resource.data
+          .diff(
+            resource.data
+          )
+          .affectedKeys()
+          .hasOnly([
+            'status',
+            'correct',
+            'attemptCount',
+            'resolved',
+            'completed',
+            'processedAt'
+          ])
+        && request.resource.data.status in [
+          'processed',
+          'rejected'
+        ];
+
+      allow delete:
+        if false;
+    }
+
+    /*
+     * =========================
+     * RFID SCANS
+     * =========================
+     */
+
+    match /rfidScans/{scanId} {
+
+      allow read, update:
+        if ownsTeacherResource(
+          resource.data
+        );
+
+      allow create:
+        if isAuthorizedDevice(
+          request.resource.data.boardId
+        )
+        && request.resource.data.teacherId
+          == get(
+            /databases/$(database)/documents/devices/$(request.resource.data.boardId)
+          ).data.teacherId
+        && request.resource.data.keys().hasOnly([
+          'teacherId',
+          'boardId',
+          'uid',
+          'readerId',
+          'consumed',
+          'scannedAt'
+        ])
+        && request.resource.data.uid
+          is string
+        && request.resource.data.uid.size()
+          >= 8
+        && request.resource.data.uid.size()
+          <= 32
+        && request.resource.data.readerId
+          is int
+        && request.resource.data.readerId
+          >= 1
+        && request.resource.data.readerId
+          <= 5
+        && request.resource.data.consumed
+          == false
+        && request.resource.data.scannedAt
+          is timestamp;
+
+      allow delete:
+        if false;
+    }
+  }
+}

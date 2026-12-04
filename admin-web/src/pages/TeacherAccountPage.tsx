@@ -137,6 +137,29 @@ function getPasswordError(
   }
 }
 
+function PasswordEyeIcon({
+  visible,
+}: {
+  visible: boolean;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+      <circle
+        cx="12"
+        cy="12"
+        r="2.5"
+      />
+      {!visible && (
+        <path d="M4 4l16 16" />
+      )}
+    </svg>
+  );
+}
+
 function TeacherAccountPage() {
   const [
     profile,
@@ -219,6 +242,24 @@ function TeacherAccountPage() {
     setPasswordError,
   ] =
     useState("");
+
+  const [
+    showCurrentPassword,
+    setShowCurrentPassword,
+  ] =
+    useState(false);
+
+  const [
+    showNewPassword,
+    setShowNewPassword,
+  ] =
+    useState(false);
+
+  const [
+    showConfirmPassword,
+    setShowConfirmPassword,
+  ] =
+    useState(false);
 
   useEffect(() => {
     let active = true;
@@ -539,6 +580,18 @@ function TeacherAccountPage() {
       setNewPassword("");
       setConfirmPassword("");
       setPasswordError("");
+
+      setShowCurrentPassword(
+        false
+      );
+
+      setShowNewPassword(
+        false
+      );
+
+      setShowConfirmPassword(
+        false
+      );
     };
 
   const openPasswordDialog =
@@ -1232,28 +1285,68 @@ function TeacherAccountPage() {
                   CURRENT PASSWORD
                 </label>
 
-                <input
-                  id="teacher-current-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={
-                    currentPassword
-                  }
-                  disabled={
-                    savingPassword
-                  }
-                  onChange={(
-                    event
-                  ) => {
-                    setCurrentPassword(
-                      event.target.value
-                    );
+                <div className="teacher-account-password-input-wrap">
 
-                    setPasswordError(
-                      ""
-                    );
-                  }}
-                />
+                  <input
+                    id="teacher-current-password"
+                    type={
+                      showCurrentPassword
+                        ? "text"
+                        : "password"
+                    }
+                    autoComplete="current-password"
+                    value={
+                      currentPassword
+                    }
+                    disabled={
+                      savingPassword
+                    }
+                    onChange={(
+                      event
+                    ) => {
+                      setCurrentPassword(
+                        event.target.value
+                      );
+
+                      setPasswordError(
+                        ""
+                      );
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    className="teacher-account-password-visibility"
+                    aria-label={
+                      showCurrentPassword
+                        ? "Hide current password"
+                        : "Show current password"
+                    }
+                    title={
+                      showCurrentPassword
+                        ? "Hide password"
+                        : "Show password"
+                    }
+                    disabled={
+                      savingPassword
+                    }
+                    onClick={() =>
+                      setShowCurrentPassword(
+                        (
+                          current
+                        ) =>
+                          !current
+                      )
+                    }
+                  >
+                    <PasswordEyeIcon
+                      visible={
+                        showCurrentPassword
+                      }
+                    />
+                  </button>
+
+                </div>
 
               </div>
 
@@ -1263,28 +1356,68 @@ function TeacherAccountPage() {
                   NEW PASSWORD
                 </label>
 
-                <input
-                  id="teacher-new-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={
-                    newPassword
-                  }
-                  disabled={
-                    savingPassword
-                  }
-                  onChange={(
-                    event
-                  ) => {
-                    setNewPassword(
-                      event.target.value
-                    );
+                <div className="teacher-account-password-input-wrap">
 
-                    setPasswordError(
-                      ""
-                    );
-                  }}
-                />
+                  <input
+                    id="teacher-new-password"
+                    type={
+                      showNewPassword
+                        ? "text"
+                        : "password"
+                    }
+                    autoComplete="current-password"
+                    value={
+                      newPassword
+                    }
+                    disabled={
+                      savingPassword
+                    }
+                    onChange={(
+                      event
+                    ) => {
+                      setNewPassword(
+                        event.target.value
+                      );
+
+                      setPasswordError(
+                        ""
+                      );
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    className="teacher-account-password-visibility"
+                    aria-label={
+                      showNewPassword
+                        ? "Hide new password"
+                        : "Show new password"
+                    }
+                    title={
+                      showNewPassword
+                        ? "Hide password"
+                        : "Show password"
+                    }
+                    disabled={
+                      savingPassword
+                    }
+                    onClick={() =>
+                      setShowNewPassword(
+                        (
+                          current
+                        ) =>
+                          !current
+                      )
+                    }
+                  >
+                    <PasswordEyeIcon
+                      visible={
+                        showNewPassword
+                      }
+                    />
+                  </button>
+
+                </div>
 
               </div>
 
@@ -1294,28 +1427,68 @@ function TeacherAccountPage() {
                   CONFIRM NEW PASSWORD
                 </label>
 
-                <input
-                  id="teacher-confirm-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={
-                    confirmPassword
-                  }
-                  disabled={
-                    savingPassword
-                  }
-                  onChange={(
-                    event
-                  ) => {
-                    setConfirmPassword(
-                      event.target.value
-                    );
+                <div className="teacher-account-password-input-wrap">
 
-                    setPasswordError(
-                      ""
-                    );
-                  }}
-                />
+                  <input
+                    id="teacher-confirm-password"
+                    type={
+                      showConfirmPassword
+                        ? "text"
+                        : "password"
+                    }
+                    autoComplete="current-password"
+                    value={
+                      confirmPassword
+                    }
+                    disabled={
+                      savingPassword
+                    }
+                    onChange={(
+                      event
+                    ) => {
+                      setConfirmPassword(
+                        event.target.value
+                      );
+
+                      setPasswordError(
+                        ""
+                      );
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    className="teacher-account-password-visibility"
+                    aria-label={
+                      showConfirmPassword
+                        ? "Hide confirmation password"
+                        : "Show confirmation password"
+                    }
+                    title={
+                      showConfirmPassword
+                        ? "Hide password"
+                        : "Show password"
+                    }
+                    disabled={
+                      savingPassword
+                    }
+                    onClick={() =>
+                      setShowConfirmPassword(
+                        (
+                          current
+                        ) =>
+                          !current
+                      )
+                    }
+                  >
+                    <PasswordEyeIcon
+                      visible={
+                        showConfirmPassword
+                      }
+                    />
+                  </button>
+
+                </div>
 
               </div>
 

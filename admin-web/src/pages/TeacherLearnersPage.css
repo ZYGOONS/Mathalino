@@ -743,6 +743,85 @@
   text-align: center;
 }
 
+
+
+/* =========================
+   SECTION FILTER
+   ========================= */
+
+.teacher-learners-section-filter {
+  display: flex;
+
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 18px;
+
+  margin-bottom: 16px;
+
+  padding: 16px 18px;
+
+  border: 1px solid #cfe6e1;
+  border-radius: 14px;
+
+  background: #edf8f5;
+}
+
+.teacher-learners-section-filter span {
+  display: block;
+
+  margin-bottom: 4px;
+
+  color: #007d72;
+
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.teacher-learners-section-filter strong {
+  display: block;
+
+  color: #17353d;
+
+  font-size: 14px;
+}
+
+.teacher-learners-section-filter p {
+  margin: 4px 0 0;
+
+  color: #60767b;
+
+  font-size: 11px;
+}
+
+.teacher-learners-section-filter button {
+  flex: 0 0 auto;
+
+  min-height: 38px;
+
+  padding: 0 17px;
+
+  border: 1px solid #007d72;
+  border-radius: 999px;
+
+  background: #ffffff;
+
+  color: #007d72;
+
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-learners-section-filter button:hover {
+  background: #007d72;
+
+  color: #ffffff;
+}
+
 /* =========================
    RESPONSIVE
    ========================= */
@@ -763,6 +842,16 @@
 }
 
 @media (max-width: 900px) {
+  .teacher-learners-section-filter {
+    align-items: flex-start;
+
+    flex-direction: column;
+  }
+
+  .teacher-learners-section-filter button {
+    width: 100%;
+  }
+
   .teacher-learners-summary {
     grid-template-columns: 1fr;
   }

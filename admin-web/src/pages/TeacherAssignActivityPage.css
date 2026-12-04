@@ -754,3 +754,156 @@
     text-align: left;
   }
 }
+
+/* =========================
+   SECTION ASSIGN CONFIRMATION
+   ========================= */
+
+.teacher-assign-confirm-backdrop {
+  position: fixed;
+  z-index: 1400;
+  inset: 0;
+
+  display: grid;
+
+  padding: 24px;
+
+  place-items: center;
+
+  background: rgba(22, 43, 47, 0.34);
+
+  backdrop-filter: blur(4px);
+}
+
+.teacher-assign-confirm-modal {
+  width: min(440px, 100%);
+
+  padding: 28px;
+
+  border: 1px solid #dce8e5;
+  border-radius: 22px;
+
+  background: #ffffff;
+
+  box-shadow:
+    0 24px 70px
+    rgba(20, 48, 52, 0.2);
+
+  text-align: center;
+}
+
+.teacher-assign-confirm-icon {
+  display: grid;
+
+  width: 48px;
+  height: 48px;
+
+  margin: 0 auto 14px;
+
+  place-items: center;
+
+  border-radius: 14px;
+
+  background: #e7f6f2;
+
+  color: #007d72;
+
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.teacher-assign-confirm-eyebrow {
+  display: block;
+
+  margin-bottom: 7px;
+
+  color: #007d72;
+
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.teacher-assign-confirm-modal h3 {
+  margin: 0;
+
+  color: #17353d;
+
+  font-size: 22px;
+}
+
+.teacher-assign-confirm-modal > p {
+  margin: 10px 0 0;
+
+  color: #64787d;
+
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.teacher-assign-confirm-note {
+  margin-top: 18px;
+
+  padding: 12px 14px;
+
+  border: 1px solid #cfe7e2;
+  border-radius: 11px;
+
+  background: #f0faf7;
+
+  color: #315d58;
+
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.teacher-assign-confirm-actions {
+  display: grid;
+  grid-template-columns:
+    1fr
+    1.35fr;
+
+  gap: 10px;
+
+  margin-top: 22px;
+}
+
+.teacher-assign-confirm-actions button {
+  min-height: 42px;
+
+  border-radius: 999px;
+
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-assign-confirm-cancel {
+  border: 1px solid #cad9d6;
+
+  background: #ffffff;
+
+  color: #53676c;
+}
+
+.teacher-assign-confirm-primary {
+  border: 1px solid #007d72;
+
+  background: #007d72;
+
+  color: #ffffff;
+}
+
+.teacher-assign-confirm-actions button:disabled {
+  opacity: 0.55;
+
+  cursor: not-allowed;
+}
+
+@media (max-width: 500px) {
+  .teacher-assign-confirm-actions {
+    grid-template-columns: 1fr;
+  }
+}

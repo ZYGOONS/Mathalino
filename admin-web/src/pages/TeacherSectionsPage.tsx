@@ -1401,11 +1401,26 @@ function TeacherSectionsPage() {
                       ) : (
                         <>
 
-                          <strong>
+                          <button
+                            type="button"
+                            className="teacher-section-name-button"
+                            title={`View learners in ${section.name}`}
+                            onClick={() =>
+                              navigate(
+                                `/teacher/learners?schoolYear=${encodeURIComponent(
+                                  section.schoolYear
+                                )}&grade=${encodeURIComponent(
+                                  section.grade
+                                )}&section=${encodeURIComponent(
+                                  section.name
+                                )}`
+                              )
+                            }
+                          >
                             {
                               section.name
                             }
-                          </strong>
+                          </button>
 
                           <span>
                             {section.archived ? (
