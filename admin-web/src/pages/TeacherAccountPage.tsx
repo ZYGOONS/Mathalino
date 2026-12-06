@@ -12,10 +12,14 @@ import {
 } from "firebase/auth";
 
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   updateDoc,
+  where,
   type Timestamp,
 } from "firebase/firestore";
 
@@ -36,16 +40,64 @@ interface TeacherProfile {
   firstName: string;
   middleInitial: string;
   lastName: string;
+  suffix: string;
 
   title: string;
   school: string;
+  schoolId: string;
 
   createdAt: unknown;
 }
 
-const SCHOOL_OPTIONS = [
-  "University of Cebu - Banilad",
-] as const;
+interface SchoolOption {
+  id: string;
+  name: string;
+}
+
+function validSuffix(
+  value: string
+): boolean {
+  const suffix =
+    value.trim();
+
+  return suffix.length <= 20 &&
+    !/[\u0000-\u001F\u007F]/.test(
+      suffix
+    );
+}
+
+function normalizeMiddleInitial(
+  value: string
+): string {
+  const normalized =
+    value
+      .trim()
+      .replace(/\.+$/, "")
+      .slice(0, 1)
+      .toUpperCase();
+
+  return normalized
+    ? `${normalized}.`
+    : "";
+}
+
+function composeFullName(
+  firstName: string,
+  middleInitial: string,
+  lastName: string,
+  suffix: string
+): string {
+  return [
+    firstName.trim(),
+    normalizeMiddleInitial(
+      middleInitial
+    ),
+    lastName.trim(),
+    suffix.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 function formatTimestamp(
   value: unknown
@@ -86,9 +138,11 @@ function getInitialProfile():
     firstName: "",
     middleInitial: "",
     lastName: "",
+    suffix: "",
 
     title: "",
     school: "",
+    schoolId: "",
 
     createdAt: null,
   };
@@ -176,6 +230,12 @@ function TeacherAccountPage() {
     useState<TeacherProfile>(
       getInitialProfile()
     );
+
+  const [
+    schoolOptions,
+    setSchoolOptions,
+  ] =
+    useState<SchoolOption[]>([]);
 
   const [
     loading,
@@ -344,6 +404,12 @@ function TeacherAccountPage() {
                   ""
               ),
 
+            suffix:
+              String(
+                data.suffix ??
+                  ""
+              ),
+
             title:
               String(
                 data.title ??
@@ -353,6 +419,12 @@ function TeacherAccountPage() {
             school:
               String(
                 data.school ??
+                  ""
+              ),
+
+            schoolId:
+              String(
+                data.schoolId ??
                   ""
               ),
 
@@ -410,11 +482,74 @@ function TeacherAccountPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+
+    const loadSchools =
+      async () => {
+        try {
+          const snapshot =
+            await getDocs(
+              query(
+                collection(
+                  db,
+                  "schools"
+                ),
+                where(
+                  "active",
+                  "==",
+                  true
+                )
+              )
+            );
+
+          if (!active) {
+            return;
+          }
+
+          setSchoolOptions(
+            snapshot.docs
+              .map((schoolDocument) => ({
+                id:
+                  schoolDocument.id,
+                name:
+                  String(
+                    schoolDocument.data().name ??
+                      ""
+                  ).trim(),
+              }))
+              .filter((school) =>
+                Boolean(
+                  school.name
+                )
+              )
+              .sort((a, b) =>
+                a.name.localeCompare(
+                  b.name
+                )
+              )
+          );
+        } catch (schoolError) {
+          console.error(
+            "Unable to load active schools:",
+            schoolError
+          );
+        }
+      };
+
+    void loadSchools();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleInputChange = (
     field:
       | "firstName"
       | "middleInitial"
       | "lastName"
+      | "suffix"
       | "title"
       | "school",
     value: string
@@ -473,6 +608,9 @@ function TeacherAccountPage() {
       const lastName =
         profile.lastName.trim();
 
+      const suffix =
+        profile.suffix.trim();
+
       const title =
         profile.title.trim();
 
@@ -490,6 +628,18 @@ function TeacherAccountPage() {
         return;
       }
 
+      if (
+        !validSuffix(
+          suffix
+        )
+      ) {
+        setError(
+          "Suffix must be 20 characters or less and cannot contain control characters."
+        );
+
+        return;
+      }
+
       if (!school) {
         setError(
           "Select your school or organization."
@@ -497,6 +647,22 @@ function TeacherAccountPage() {
 
         return;
       }
+
+      const selectedSchool =
+        schoolOptions.find(
+          (option) =>
+            option.name ===
+            school
+        );
+
+      const schoolId =
+        selectedSchool?.id ??
+        (
+          school ===
+          savedProfile.school
+            ? savedProfile.schoolId
+            : ""
+        );
 
       try {
         setSaving(true);
@@ -511,13 +677,12 @@ function TeacherAccountPage() {
           );
 
         const fullName =
-          [
+          composeFullName(
             firstName,
             middleInitial,
             lastName,
-          ]
-            .filter(Boolean)
-            .join(" ");
+            suffix
+          );
 
         await updateDoc(
           userReference,
@@ -525,11 +690,16 @@ function TeacherAccountPage() {
             firstName,
             middleInitial,
             lastName,
+            suffix,
             fullName,
             displayName:
-              fullName,
+              title ===
+              "No title"
+                ? firstName
+                : `${title} ${lastName}`,
             title,
             school,
+            schoolId,
             updatedAt:
               serverTimestamp(),
           }
@@ -541,8 +711,10 @@ function TeacherAccountPage() {
           firstName,
           middleInitial,
           lastName,
+          suffix,
           title,
           school,
+          schoolId,
         };
 
         setProfile(
@@ -760,20 +932,20 @@ function TeacherAccountPage() {
     };
 
   const fullName =
-    [
+    composeFullName(
       profile.firstName,
       profile.middleInitial,
       profile.lastName,
-    ]
-      .filter(Boolean)
-      .join(" ");
+      profile.suffix
+    );
 
   const hasLegacySchool =
     Boolean(
       profile.school &&
-      !SCHOOL_OPTIONS.includes(
-        profile.school as
-          typeof SCHOOL_OPTIONS[number]
+      !schoolOptions.some(
+        (option) =>
+          option.name ===
+          profile.school
       )
     );
 
@@ -986,6 +1158,36 @@ function TeacherAccountPage() {
 
               <div className="teacher-account-field">
 
+                <label htmlFor="teacher-suffix">
+                  Suffix
+                </label>
+
+                <input
+                  id="teacher-suffix"
+                  type="text"
+                  maxLength={20}
+                  placeholder="e.g. Jr., Sr., II, III"
+                  value={
+                    profile.suffix
+                  }
+                  disabled={
+                    !editing ||
+                    saving
+                  }
+                  onChange={(
+                    event
+                  ) =>
+                    handleInputChange(
+                      "suffix",
+                      event.target.value
+                    )
+                  }
+                />
+
+              </div>
+
+              <div className="teacher-account-field">
+
                 <label htmlFor="teacher-title">
                   TITLE
                 </label>
@@ -1051,19 +1253,19 @@ function TeacherAccountPage() {
                       </option>
                     )}
 
-                    {SCHOOL_OPTIONS.map(
+                    {schoolOptions.map(
                       (
                         school
                       ) => (
                         <option
                           key={
-                            school
+                            school.id
                           }
                           value={
-                            school
+                            school.name
                           }
                         >
-                          {school}
+                          {school.name}
                         </option>
                       )
                     )}

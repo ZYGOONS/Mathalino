@@ -51,6 +51,8 @@ interface Learner {
 
   firstName: string;
   lastName: string;
+  suffix: string;
+  storedFullName: string;
 
   grade: string;
   section: string;
@@ -152,12 +154,16 @@ interface RegistrySection {
 function fullName(
   learner: Learner
 ): string {
-  return [
-    learner.firstName,
-    learner.lastName,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  return (
+    learner.storedFullName.trim() ||
+    [
+      learner.firstName,
+      learner.lastName,
+      learner.suffix,
+    ]
+      .filter(Boolean)
+      .join(" ")
+  );
 }
 
 function normalizeStatus(
@@ -196,9 +202,11 @@ function activityReady(
       "active" &&
     !activity.trashed &&
     activity.libraryVisible &&
-    activity.questionCount >
-      0 &&
-    activity.savedQuestionsCount >=
+    activity.questionCount >=
+      5 &&
+    activity.questionCount <=
+      100 &&
+    activity.savedQuestionsCount ===
       activity.questionCount
   );
 }
@@ -567,6 +575,18 @@ function TeacherAssignActivityPage() {
                           lastName:
                             String(
                               data.lastName ??
+                                ""
+                            ),
+
+                          suffix:
+                            String(
+                              data.suffix ??
+                                ""
+                            ),
+
+                          storedFullName:
+                            String(
+                              data.fullName ??
                                 ""
                             ),
 
@@ -2146,11 +2166,11 @@ function TeacherAssignActivityPage() {
             !Number.isInteger(
               questionCount
             ) ||
-            questionCount <=
-              0 ||
+            questionCount <
+              5 ||
             questionCount >
               100 ||
-            savedQuestions.length <
+            savedQuestions.length !==
               questionCount
           ) {
             throw new Error(

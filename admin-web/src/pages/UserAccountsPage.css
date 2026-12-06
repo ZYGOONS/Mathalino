@@ -734,3 +734,15 @@
     gap: 5px;
   }
 }
+
+.account-status-pending {
+  color: #8a5a00;
+  background: #fff7df;
+  border-color: #f2d58a;
+}
+
+.account-status-rejected {
+  color: #a13c3c;
+  background: #fff0f0;
+  border-color: #efc4c4;
+}

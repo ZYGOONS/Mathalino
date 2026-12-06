@@ -201,6 +201,134 @@ function getErrorMessage(
   return "The session could not be updated.";
 }
 
+function profileFullName(
+  data: Record<string, unknown>
+): string {
+  const storedFullName =
+    String(
+      data.fullName ?? ""
+    ).trim();
+
+  if (storedFullName) {
+    return storedFullName;
+  }
+
+  const middle =
+    String(
+      data.middleInitial ?? ""
+    )
+      .trim()
+      .replace(/\.+$/, "");
+
+  return [
+    String(
+      data.firstName ?? ""
+    ).trim(),
+    middle
+      ? `${middle}.`
+      : "",
+    String(
+      data.lastName ?? ""
+    ).trim(),
+    String(
+      data.suffix ?? ""
+    ).trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function CurrentQuestionAttempts({
+  sessionId,
+  currentQuestion,
+}: {
+  sessionId: string;
+  currentQuestion: number;
+}) {
+  const [
+    attempts,
+    setAttempts,
+  ] =
+    useState<number | null>(
+      null
+    );
+
+  useEffect(() => {
+    setAttempts(
+      null
+    );
+
+    if (
+      !sessionId ||
+      !Number.isInteger(
+        currentQuestion
+      ) ||
+      currentQuestion < 1
+    ) {
+      return undefined;
+    }
+
+    const responseId =
+      String(
+        currentQuestion
+      ).padStart(
+        3,
+        "0"
+      );
+
+    return onSnapshot(
+      doc(
+        db,
+        "liveSessions",
+        sessionId,
+        "responses",
+        responseId
+      ),
+      (snapshot) => {
+        if (
+          !snapshot.exists()
+        ) {
+          setAttempts(
+            null
+          );
+          return;
+        }
+
+        const value =
+          Number(
+            snapshot.data()
+              .attemptCount
+          );
+
+        setAttempts(
+          Number.isInteger(
+            value
+          ) &&
+          value >= 0
+            ? value
+            : null
+        );
+      },
+      () => {
+        setAttempts(
+          null
+        );
+      }
+    );
+  }, [
+    currentQuestion,
+    sessionId,
+  ]);
+
+  return (
+    <>
+      {attempts === null
+        ? "—/3"
+        : `${attempts}/3`}
+    </>
+  );
+}
+
 function TeacherLiveSessionsPage() {
   const navigate =
     useNavigate();
@@ -241,6 +369,14 @@ function TeacherLiveSessionsPage() {
     useState(false);
 
   const [
+    teacherName,
+    setTeacherName,
+  ] =
+    useState(
+      ""
+    );
+
+  const [
     error,
     setError,
   ] =
@@ -277,6 +413,10 @@ function TeacherLiveSessionsPage() {
       | (() => void)
       | undefined;
 
+    let unsubscribeTeacher:
+      | (() => void)
+      | undefined;
+
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
@@ -295,6 +435,31 @@ function TeacherLiveSessionsPage() {
           setSessionsLoaded(
             false
           );
+
+          unsubscribeTeacher?.();
+
+          unsubscribeTeacher =
+            onSnapshot(
+              doc(
+                db,
+                "users",
+                user.uid
+              ),
+              (snapshot) => {
+                setTeacherName(
+                  snapshot.exists()
+                    ? profileFullName(
+                        snapshot.data()
+                      )
+                    : ""
+                );
+              },
+              () => {
+                setTeacherName(
+                  ""
+                );
+              }
+            );
 
           /*
            * Same approach as Android:
@@ -551,6 +716,12 @@ function TeacherLiveSessionsPage() {
         unsubscribeSessions
       ) {
         unsubscribeSessions();
+      }
+
+      if (
+        unsubscribeTeacher
+      ) {
+        unsubscribeTeacher();
       }
     };
   }, [navigate]);
@@ -1134,30 +1305,38 @@ function TeacherLiveSessionsPage() {
 
         <div className="teacher-live-summary">
 
-          <strong>
-            {
-              boards.filter(
-                (
-                  board
-                ) =>
-                  Boolean(
-                    sessions.find(
-                      (
-                        session
-                      ) =>
-                        session.id ===
-                          board.currentSessionId &&
-                        session.status ===
-                          "active"
-                    )
-                  )
-              ).length
-            }
-          </strong>
+          <div>
+            <strong>
+              {boards.length}
+            </strong>
 
-          <span>
-            Active Sessions
-          </span>
+            <span>
+              Linked Boards
+            </span>
+          </div>
+
+          <div>
+            <strong>
+              {
+                boards.filter(
+                  (board) =>
+                    Boolean(
+                      sessions.find(
+                        (session) =>
+                          session.id ===
+                            board.currentSessionId &&
+                          session.status ===
+                            "active"
+                      )
+                    )
+                ).length
+              }
+            </strong>
+
+            <span>
+              Active Sessions
+            </span>
+          </div>
 
         </div>
 
@@ -1341,6 +1520,14 @@ function TeacherLiveSessionsPage() {
                           </p>
                         )}
 
+                        <p className="teacher-live-teacher">
+                          Linked teacher:{" "}
+                          <strong>
+                            {teacherName ||
+                              "Unavailable"}
+                          </strong>
+                        </p>
+
                       </div>
 
                       <div className="teacher-live-card-statuses">
@@ -1496,6 +1683,44 @@ function TeacherLiveSessionsPage() {
 
                             </div>
                           )}
+
+                        </div>
+
+                        <div className="teacher-live-outcomes">
+
+                          <div>
+                            <span>
+                              ATTEMPTS
+                            </span>
+                            <strong>
+                              <CurrentQuestionAttempts
+                                sessionId={
+                                  activeSession.id
+                                }
+                                currentQuestion={
+                                  activeSession.currentQuestion
+                                }
+                              />
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>
+                              CORRECT
+                            </span>
+                            <strong>
+                              {activeSession.correctAnswers}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>
+                              UNSUCCESSFUL
+                            </span>
+                            <strong>
+                              {activeSession.unsuccessfulAnswers}
+                            </strong>
+                          </div>
 
                         </div>
 

@@ -9,6 +9,7 @@ import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import UserAccountsPage from "./pages/UserAccountsPage";
 import UserDetailsPage from "./pages/UserDetailsPage";
+import SchoolManagementPage from "./pages/SchoolManagementPage";
 
 import TeacherDashboardPage from "./pages/TeacherDashboardPage";
 
@@ -90,6 +91,17 @@ function App() {
             allowedRole="admin"
           >
             <UserDetailsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/schools"
+        element={
+          <ProtectedRoute
+            allowedRole="admin"
+          >
+            <SchoolManagementPage />
           </ProtectedRoute>
         }
       />

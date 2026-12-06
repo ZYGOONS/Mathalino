@@ -41,6 +41,7 @@ import "./TeacherCreateLearnerPage.css";
 interface LearnerForm {
   firstName: string;
   lastName: string;
+  suffix: string;
 
   schoolYear: string;
   grade: string;
@@ -52,6 +53,7 @@ interface LearnerForm {
 interface FormErrors {
   firstName?: string;
   lastName?: string;
+  suffix?: string;
 
   schoolYear?: string;
   grade?: string;
@@ -186,6 +188,32 @@ function registrySections(
     );
 }
 
+function validSuffix(
+  value: string
+): boolean {
+  const suffix =
+    value.trim();
+
+  return suffix.length <= 20 &&
+    !/[\u0000-\u001F\u007F]/.test(
+      suffix
+    );
+}
+
+function learnerFullName(
+  firstName: string,
+  lastName: string,
+  suffix: string
+): string {
+  return [
+    firstName.trim(),
+    lastName.trim(),
+    suffix.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function TeacherCreateLearnerPage() {
   const navigate =
     useNavigate();
@@ -219,6 +247,9 @@ function TeacherCreateLearnerPage() {
         "",
 
       lastName:
+        "",
+
+      suffix:
         "",
 
       schoolYear:
@@ -598,6 +629,9 @@ function TeacherCreateLearnerPage() {
       const lastName =
         form.lastName.trim();
 
+      const suffix =
+        form.suffix.trim();
+
       const age =
         Number(
           form.age
@@ -615,6 +649,15 @@ function TeacherCreateLearnerPage() {
       ) {
         nextErrors.lastName =
           "Last name is required.";
+      }
+
+      if (
+        !validSuffix(
+          suffix
+        )
+      ) {
+        nextErrors.suffix =
+          "Use 20 characters or less without control characters.";
       }
 
       if (
@@ -827,6 +870,16 @@ function TeacherCreateLearnerPage() {
 
                 lastName:
                   form.lastName.trim(),
+
+                suffix:
+                  form.suffix.trim(),
+
+                fullName:
+                  learnerFullName(
+                    form.firstName,
+                    form.lastName,
+                    form.suffix
+                  ),
 
                 grade:
                   currentSection.grade,
@@ -1079,6 +1132,44 @@ function TeacherCreateLearnerPage() {
                 <small className="error">
                   {
                     errors.lastName
+                  }
+                </small>
+              )}
+
+            </div>
+
+            <div className="teacher-create-learner-field">
+
+              <label htmlFor="learner-suffix">
+                SUFFIX (OPTIONAL)
+              </label>
+
+              <input
+                id="learner-suffix"
+                type="text"
+                autoComplete="honorific-suffix"
+                placeholder="e.g. Jr., Sr., II, III"
+                maxLength={20}
+                value={
+                  form.suffix
+                }
+                disabled={
+                  saving
+                }
+                onChange={(
+                  event
+                ) =>
+                  handleChange(
+                    "suffix",
+                    event.target.value
+                  )
+                }
+              />
+
+              {errors.suffix && (
+                <small className="error">
+                  {
+                    errors.suffix
                   }
                 </small>
               )}

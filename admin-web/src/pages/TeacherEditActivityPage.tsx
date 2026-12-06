@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useMemo,
   useState,
 } from "react";
 
@@ -14,11 +13,12 @@ import {
 } from "firebase/auth";
 
 import {
+  collection,
   doc,
   getDoc,
-  increment,
+  runTransaction,
   serverTimestamp,
-  updateDoc,
+  type Timestamp,
 } from "firebase/firestore";
 
 import {
@@ -101,6 +101,23 @@ function difficultyLabel(
   }
 }
 
+function timestampMillis(
+  value: unknown
+): number {
+  const timestamp =
+    value as Timestamp | null;
+
+  if (
+    timestamp &&
+    typeof timestamp.toMillis ===
+      "function"
+  ) {
+    return timestamp.toMillis();
+  }
+
+  return 0;
+}
+
 function TeacherEditActivityPage() {
   const navigate =
     useNavigate();
@@ -169,16 +186,19 @@ function TeacherEditActivityPage() {
   ] =
     useState("");
 
-  const range =
-    useMemo(
-      () =>
-        DIFFICULTY_RANGES[
-          form.difficulty
-        ],
-      [
-        form.difficulty,
-      ]
-    );
+  const [
+    range,
+    setRange,
+  ] =
+    useState({
+      ...DIFFICULTY_RANGES.easy,
+    });
+
+  const [
+    loadedUpdatedAtMillis,
+    setLoadedUpdatedAtMillis,
+  ] =
+    useState(0);
 
   /*
    * =========================
@@ -312,6 +332,18 @@ function TeacherEditActivityPage() {
                 ),
             });
 
+            const storedMin =
+              Number(
+                data.minNumber ??
+                  difficultyRange.min
+              );
+
+            const storedMax =
+              Number(
+                data.maxNumber ??
+                  difficultyRange.max
+              );
+
             setOriginalSettings({
               topic,
 
@@ -324,19 +356,26 @@ function TeacherEditActivityPage() {
               difficulty,
 
               minNumber:
-                Number(
-                  data.minNumber ??
-                    difficultyRange.min
-                ),
+                storedMin,
 
               maxNumber:
-                Number(
-                  data.maxNumber ??
-                    difficultyRange.max
-                ),
+                storedMax,
 
               questionCount,
             });
+
+            setRange({
+              min:
+                storedMin,
+              max:
+                storedMax,
+            });
+
+            setLoadedUpdatedAtMillis(
+              timestampMillis(
+                data.updatedAt
+              )
+            );
 
             setLoading(
               false
@@ -443,12 +482,12 @@ function TeacherEditActivityPage() {
           questionCount
         ) ||
         questionCount <
-          1 ||
+          5 ||
         questionCount >
           100
       ) {
         nextErrors.questionCount =
-          "Question count must be from 1 to 100.";
+          "Question count must be from 5 to 100.";
       }
 
       setErrors(
@@ -521,78 +560,153 @@ function TeacherEditActivityPage() {
           ""
         );
 
-        const reference =
+        const oldReference =
           doc(
             db,
             "activities",
             activityId
           );
 
-        if (
-          generatorSettingsChanged
-        ) {
-          await updateDoc(
-            reference,
-            {
-              title:
-                form.title.trim(),
-
-              description:
-                form.description.trim(),
-
-              topic:
-                form.topic,
-
-              grade:
-                form.grade,
-
-              difficulty:
-                form.difficulty,
-
-              minNumber:
-                range.min,
-
-              maxNumber:
-                range.max,
-
-              questionCount,
-
-              /*
-               * Existing generated
-               * questions are no longer
-               * guaranteed to match the
-               * edited settings.
-               */
-              savedQuestions:
-                [],
-
-              assignmentRevision:
-                increment(
-                  1
-                ),
-
-              updatedAt:
-                serverTimestamp(),
-            }
+        const newReference =
+          doc(
+            collection(
+              db,
+              "activities"
+            )
           );
-        } else {
-          await updateDoc(
-            reference,
-            {
-              title:
-                form.title.trim(),
 
-              description:
-                form.description.trim(),
+        await runTransaction(
+          db,
+          async (
+            transaction
+          ) => {
+            const currentSnapshot =
+              await transaction.get(
+                oldReference
+              );
 
-              updatedAt:
-                serverTimestamp(),
+            if (
+              !currentSnapshot.exists()
+            ) {
+              throw new Error(
+                "Activity was not found. Reopen the library."
+              );
             }
-          );
-        }
+
+            const current =
+              currentSnapshot.data();
+
+            if (
+              current.teacherId !==
+              user.uid
+            ) {
+              throw new Error(
+                "This activity does not belong to your account."
+              );
+            }
+
+            if (
+              current.libraryVisible ===
+                false ||
+              current.trashed ===
+                true
+            ) {
+              throw new Error(
+                "This library activity is no longer editable. Reopen the library."
+              );
+            }
+
+            if (
+              timestampMillis(
+                current.updatedAt
+              ) !==
+              loadedUpdatedAtMillis
+            ) {
+              throw new Error(
+                "This activity changed after you opened it. Reopen the activity before saving your changes."
+              );
+            }
+
+            const nextSavedQuestions =
+              generatorSettingsChanged
+                ? []
+                : Array.isArray(
+                    current.savedQuestions
+                  )
+                  ? current.savedQuestions
+                  : [];
+
+            transaction.set(
+              newReference,
+              {
+                ...current,
+
+                title:
+                  form.title.trim(),
+
+                description:
+                  form.description.trim(),
+
+                topic:
+                  form.topic,
+
+                grade:
+                  form.grade,
+
+                difficulty:
+                  form.difficulty,
+
+                minNumber:
+                  range.min,
+
+                maxNumber:
+                  range.max,
+
+                questionCount,
+
+                savedQuestions:
+                  nextSavedQuestions,
+
+                libraryVisible:
+                  true,
+
+                trashed:
+                  false,
+
+                previousActivityId:
+                  activityId,
+
+                supersededBy:
+                  null,
+
+                createdAt:
+                  serverTimestamp(),
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
+
+            transaction.update(
+              oldReference,
+              {
+                libraryVisible:
+                  false,
+
+                supersededBy:
+                  newReference.id,
+
+                updatedAt:
+                  serverTimestamp(),
+              }
+            );
+          }
+        );
 
         navigate(
-          `/teacher/activities/${activityId}`
+          generatorSettingsChanged
+            ? `/teacher/activities/${newReference.id}/questions`
+            : `/teacher/activities/${newReference.id}`
         );
       } catch (
         saveError
@@ -889,13 +1003,22 @@ function TeacherEditActivityPage() {
                   }
                   onChange={(
                     event
-                  ) =>
+                  ) => {
+                    const difficulty =
+                      event.target.value as
+                        Difficulty;
+
                     updateField(
                       "difficulty",
-                      event.target.value as
-                        Difficulty
-                    )
-                  }
+                      difficulty
+                    );
+
+                    setRange({
+                      ...DIFFICULTY_RANGES[
+                        difficulty
+                      ],
+                    });
+                  }}
                 >
                   <option value="easy">
                     Easy
@@ -923,7 +1046,7 @@ function TeacherEditActivityPage() {
                 <input
                   id="edit-activity-question-count"
                   type="number"
-                  min="1"
+                  min="5"
                   max="100"
                   value={
                     form.questionCount

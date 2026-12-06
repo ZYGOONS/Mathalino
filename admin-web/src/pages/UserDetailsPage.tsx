@@ -7,11 +7,16 @@ import {
 import {
   doc,
   getDoc,
+  serverTimestamp,
+  updateDoc,
   type DocumentData,
   type Timestamp,
 } from "firebase/firestore";
 
-import { db } from "../firebase/firebase";
+import {
+  auth,
+  db,
+} from "../firebase/firebase";
 
 import "./UserDetailsPage.css";
 
@@ -23,6 +28,8 @@ interface UserDetails {
   emailOrUsername: string;
   school: string;
   status: string;
+  approvalStatus: string;
+  approvalReviewedAt: unknown;
 
   title: string;
   teacherId: string;
@@ -46,6 +53,7 @@ function getDisplayName(
     data.firstName,
     data.middleInitial,
     data.lastName,
+    data.suffix,
   ]
     .filter(Boolean)
     .join(" ");
@@ -106,6 +114,12 @@ function UserDetailsPage() {
   const [error, setError] =
     useState("");
 
+  const [processingApproval, setProcessingApproval] =
+    useState(false);
+
+  const [approvalMessage, setApprovalMessage] =
+    useState("");
+
   useEffect(() => {
     const loadUserDetails = async () => {
       if (!userId) {
@@ -163,6 +177,17 @@ function UserDetailsPage() {
               data.status ??
               data.accountStatus ??
               "",
+
+            approvalStatus:
+              data.role ===
+              "teacher"
+                ? data.approvalStatus ??
+                  "approved"
+                : "",
+
+            approvalReviewedAt:
+              data.approvalReviewedAt ??
+              null,
 
             title:
               data.title ??
@@ -225,6 +250,12 @@ function UserDetailsPage() {
               data.accountStatus ??
               "",
 
+            approvalStatus:
+              "",
+
+            approvalReviewedAt:
+              null,
+
             title:
               "",
 
@@ -261,6 +292,73 @@ function UserDetailsPage() {
 
     loadUserDetails();
   }, [userId]);
+
+  const handleApproval =
+    async (
+      nextStatus: "approved" | "rejected"
+    ) => {
+      if (
+        !user ||
+        user.role !== "teacher" ||
+        !auth.currentUser
+      ) {
+        return;
+      }
+
+      try {
+        setProcessingApproval(true);
+        setApprovalMessage("");
+        setError("");
+
+        await updateDoc(
+          doc(
+            db,
+            "users",
+            user.id
+          ),
+          {
+            approvalStatus:
+              nextStatus,
+            approvalReviewedAt:
+              serverTimestamp(),
+            approvalReviewedBy:
+              auth.currentUser.uid,
+            updatedAt:
+              serverTimestamp(),
+          }
+        );
+
+        setUser(
+          (current) =>
+            current
+              ? {
+                  ...current,
+                  approvalStatus:
+                    nextStatus,
+                  approvalReviewedAt:
+                    new Date().toISOString(),
+                }
+              : current
+        );
+
+        setApprovalMessage(
+          nextStatus === "approved"
+            ? "Teacher account approved."
+            : "Teacher account rejected."
+        );
+      } catch (approvalError) {
+        console.error(
+          "Unable to update teacher approval:",
+          approvalError
+        );
+
+        setApprovalMessage(
+          "Unable to update teacher approval."
+        );
+      } finally {
+        setProcessingApproval(false);
+      }
+    };
 
   if (loading) {
     return (
@@ -320,11 +418,68 @@ function UserDetailsPage() {
 
           <div className="details-heading">
             <span className="details-eyebrow">
-              VIEW ONLY
+              ACCOUNT DETAILS
             </span>
 
             <h1>{user.name}</h1>
           </div>
+
+          {user.role ===
+            "teacher" && (
+            <section className="details-approval">
+              <div>
+                <span className="details-label">
+                  TEACHER APPROVAL
+                </span>
+                <strong>
+                  {formatRole(
+                    user.approvalStatus ||
+                      "approved"
+                  )}
+                </strong>
+                {approvalMessage && (
+                  <p className="details-success">
+                    {approvalMessage}
+                  </p>
+                )}
+              </div>
+
+              <div className="details-approval-actions">
+                <button
+                  type="button"
+                  disabled={
+                    processingApproval ||
+                    user.approvalStatus ===
+                      "approved"
+                  }
+                  onClick={() =>
+                    void handleApproval(
+                      "approved"
+                    )
+                  }
+                >
+                  Approve
+                </button>
+
+                <button
+                  type="button"
+                  className="reject"
+                  disabled={
+                    processingApproval ||
+                    user.approvalStatus ===
+                      "rejected"
+                  }
+                  onClick={() =>
+                    void handleApproval(
+                      "rejected"
+                    )
+                  }
+                >
+                  Reject
+                </button>
+              </div>
+            </section>
+          )}
 
           <div className="details-grid">
 
@@ -346,6 +501,22 @@ function UserDetailsPage() {
 
                 <span className="details-value">
                   {user.emailOrUsername}
+                </span>
+              </div>
+            )}
+
+            {user.role ===
+              "teacher" && (
+              <div className="details-field">
+                <span className="details-label">
+                  APPROVAL STATUS
+                </span>
+
+                <span className="details-value">
+                  {formatRole(
+                    user.approvalStatus ||
+                      "approved"
+                  )}
                 </span>
               </div>
             )}

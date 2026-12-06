@@ -83,6 +83,41 @@ interface LinkBoardForm {
   room: string;
 }
 
+function teacherProfileName(
+  data: Record<string, unknown>
+): string {
+  const stored =
+    String(
+      data.fullName ?? ""
+    ).trim();
+
+  if (stored) {
+    return stored;
+  }
+
+  const middle =
+    String(
+      data.middleInitial ?? ""
+    )
+      .trim()
+      .replace(/\.+$/, "");
+
+  return [
+    String(
+      data.firstName ?? ""
+    ).trim(),
+    middle ? `${middle}.` : "",
+    String(
+      data.lastName ?? ""
+    ).trim(),
+    String(
+      data.suffix ?? ""
+    ).trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function isBoardBusy(
   board: SmartBoard
 ): boolean {
@@ -336,6 +371,14 @@ function TeacherSmartBoardsPage() {
     >([]);
 
   const [
+    teacherName,
+    setTeacherName,
+  ] =
+    useState(
+      ""
+    );
+
+  const [
     loading,
     setLoading,
   ] =
@@ -426,6 +469,10 @@ function TeacherSmartBoardsPage() {
       | (() => void)
       | undefined;
 
+    let unsubscribeTeacher:
+      | (() => void)
+      | undefined;
+
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
@@ -449,6 +496,31 @@ function TeacherSmartBoardsPage() {
           setError(
             ""
           );
+
+          unsubscribeTeacher?.();
+
+          unsubscribeTeacher =
+            onSnapshot(
+              doc(
+                db,
+                "users",
+                user.uid
+              ),
+              (snapshot) => {
+                setTeacherName(
+                  snapshot.exists()
+                    ? teacherProfileName(
+                        snapshot.data()
+                      )
+                    : ""
+                );
+              },
+              () => {
+                setTeacherName(
+                  ""
+                );
+              }
+            );
 
           const boardsQuery =
             query(
@@ -565,6 +637,7 @@ function TeacherSmartBoardsPage() {
       unsubscribeAuth();
 
       unsubscribeBoards?.();
+      unsubscribeTeacher?.();
     };
   }, [
     navigate,
@@ -1479,6 +1552,19 @@ function TeacherSmartBoardsPage() {
 
                         </div>
 
+                        <div>
+
+                          <span>
+                            LINKED TEACHER
+                          </span>
+
+                          <strong>
+                            {teacherName ||
+                              "Unavailable"}
+                          </strong>
+
+                        </div>
+
                       </div>
 
                       {showBoardScreen && (
@@ -1792,7 +1878,7 @@ function TeacherSmartBoardsPage() {
                 </strong>
 
                 <p>
-                  The QR identifies the Smart Board. Your signed-in teacher account is linked automatically, so no teacher UID or pairing code needs to be entered.
+                  The QR identifies the Smart Board. Your signed-in teacher account{teacherName ? ` (${teacherName})` : ""} is linked automatically, so no teacher UID or pairing code needs to be entered.
                 </p>
 
               </div>

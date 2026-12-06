@@ -409,3 +409,142 @@
     width: 100%;
   }
 }
+
+/* =========================
+   CONFIRMATION MODAL
+   ========================= */
+
+.teacher-edit-learner-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 24px;
+
+  background: rgba(15, 42, 48, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.teacher-edit-learner-modal {
+  width: min(100%, 470px);
+  box-sizing: border-box;
+
+  padding: 28px;
+
+  border: 1px solid #d9e5e2;
+  border-radius: 20px;
+
+  background: #ffffff;
+
+  box-shadow: 0 24px 70px rgba(18, 54, 61, 0.18);
+}
+
+.teacher-edit-learner-modal-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+
+  border-radius: 14px;
+
+  background: #fff3df;
+  color: #9a6420;
+
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.teacher-edit-learner-modal-copy > span {
+  color: #007d72;
+
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+}
+
+.teacher-edit-learner-modal-copy h3 {
+  margin: 7px 0 9px;
+
+  color: #153844;
+
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.teacher-edit-learner-modal-copy p {
+  margin: 0;
+
+  color: #667a80;
+
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.teacher-edit-learner-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+
+  margin-top: 24px;
+  padding-top: 20px;
+
+  border-top: 1px solid #e6eeec;
+}
+
+.teacher-edit-learner-modal-cancel,
+.teacher-edit-learner-modal-confirm {
+  min-height: 40px;
+  padding: 0 18px;
+
+  border-radius: 20px;
+
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-edit-learner-modal-cancel {
+  border: 1px solid #cbd9d6;
+
+  background: #ffffff;
+  color: #53666b;
+}
+
+.teacher-edit-learner-modal-confirm {
+  border: 1px solid #007d72;
+
+  background: #007d72;
+  color: #ffffff;
+}
+
+.teacher-edit-learner-modal-cancel:hover {
+  background: #f5f8f7;
+}
+
+.teacher-edit-learner-modal-confirm:hover {
+  background: #006d64;
+}
+
+@media (max-width: 500px) {
+  .teacher-edit-learner-modal {
+    padding: 22px;
+  }
+
+  .teacher-edit-learner-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .teacher-edit-learner-modal-cancel,
+  .teacher-edit-learner-modal-confirm {
+    width: 100%;
+  }
+}

@@ -42,6 +42,7 @@ import "./TeacherEditLearnerPage.css";
 interface LearnerForm {
   firstName: string;
   lastName: string;
+  suffix: string;
 
   schoolYear: string;
   grade: string;
@@ -53,6 +54,7 @@ interface LearnerForm {
 interface FormErrors {
   firstName?: string;
   lastName?: string;
+  suffix?: string;
 
   schoolYear?: string;
   grade?: string;
@@ -189,6 +191,32 @@ function registrySections(
     );
 }
 
+function validSuffix(
+  value: string
+): boolean {
+  const suffix =
+    value.trim();
+
+  return suffix.length <= 20 &&
+    !/[\u0000-\u001F\u007F]/.test(
+      suffix
+    );
+}
+
+function learnerFullName(
+  firstName: string,
+  lastName: string,
+  suffix: string
+): string {
+  return [
+    firstName.trim(),
+    lastName.trim(),
+    suffix.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function TeacherEditLearnerPage() {
   const navigate =
     useNavigate();
@@ -223,6 +251,9 @@ function TeacherEditLearnerPage() {
         "",
 
       lastName:
+        "",
+
+      suffix:
         "",
 
       schoolYear:
@@ -285,6 +316,12 @@ function TeacherEditLearnerPage() {
     setPlacementWarning,
   ] =
     useState("");
+
+  const [
+    archiveMoveConfirmOpen,
+    setArchiveMoveConfirmOpen,
+  ] =
+    useState(false);
 
   /*
    * =========================
@@ -459,6 +496,12 @@ function TeacherEditLearnerPage() {
               lastName:
                 data.lastName ??
                 "",
+
+              suffix:
+                String(
+                  data.suffix ??
+                    ""
+                ).trim(),
 
               schoolYear,
 
@@ -807,6 +850,15 @@ function TeacherEditLearnerPage() {
       }
 
       if (
+        !validSuffix(
+          form.suffix
+        )
+      ) {
+        nextErrors.suffix =
+          "Use 20 characters or less without control characters.";
+      }
+
+      if (
         !validSchoolYear(
           form.schoolYear
         )
@@ -868,7 +920,10 @@ function TeacherEditLearnerPage() {
    */
 
   const handleSave =
-    async () => {
+    async (
+      archivedMoveConfirmed =
+        false
+    ) => {
       if (
         !learnerId ||
         !teacherId ||
@@ -893,23 +948,22 @@ function TeacherEditLearnerPage() {
         return;
       }
 
-      let allowArchivedMove =
-        false;
-
       if (
-        originalArchiveId
+        originalArchiveId &&
+        !archivedMoveConfirmed
       ) {
-        allowArchivedMove =
-          window.confirm(
-            `This learner is currently archived.\n\nSaving will explicitly move the learner to ${selectedSection.schoolYear} · Grade ${selectedSection.grade} · ${selectedSection.name} and restore their previous active/inactive status.\n\nContinue?`
-          );
+        setArchiveMoveConfirmOpen(
+          true
+        );
 
-        if (
-          !allowArchivedMove
-        ) {
-          return;
-        }
+        return;
       }
+
+      const allowArchivedMove =
+        Boolean(
+          originalArchiveId &&
+            archivedMoveConfirmed
+        );
 
       try {
         setSaving(
@@ -1084,6 +1138,16 @@ function TeacherEditLearnerPage() {
 
                 lastName:
                   form.lastName.trim(),
+
+                suffix:
+                  form.suffix.trim(),
+
+                fullName:
+                  learnerFullName(
+                    form.firstName,
+                    form.lastName,
+                    form.suffix
+                  ),
 
                 grade:
                   currentSection.grade,
@@ -1298,6 +1362,44 @@ function TeacherEditLearnerPage() {
                   <small>
                     {
                       errors.lastName
+                    }
+                  </small>
+                )}
+
+              </div>
+
+              <div className="teacher-edit-learner-field">
+
+                <label htmlFor="edit-learner-suffix">
+                  SUFFIX (OPTIONAL)
+                </label>
+
+                <input
+                  id="edit-learner-suffix"
+                  type="text"
+                  autoComplete="honorific-suffix"
+                  placeholder="e.g. Jr., Sr., II, III"
+                  maxLength={20}
+                  value={
+                    form.suffix
+                  }
+                  disabled={
+                    saving
+                  }
+                  onChange={(
+                    event
+                  ) =>
+                    handleChange(
+                      "suffix",
+                      event.target.value
+                    )
+                  }
+                />
+
+                {errors.suffix && (
+                  <small>
+                    {
+                      errors.suffix
                     }
                   </small>
                 )}
@@ -1572,6 +1674,80 @@ function TeacherEditLearnerPage() {
             </div>
 
           </section>
+        )}
+
+      {archiveMoveConfirmOpen &&
+        selectedSection && (
+          <div
+            className="teacher-edit-learner-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (
+                event.target ===
+                event.currentTarget
+              ) {
+                setArchiveMoveConfirmOpen(
+                  false
+                );
+              }
+            }}
+          >
+            <div
+              className="teacher-edit-learner-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="teacher-edit-learner-restore-title"
+              aria-describedby="teacher-edit-learner-restore-description"
+            >
+              <div className="teacher-edit-learner-modal-icon">
+                !
+              </div>
+
+              <div className="teacher-edit-learner-modal-copy">
+                <span>
+                  ARCHIVED LEARNER
+                </span>
+
+                <h3 id="teacher-edit-learner-restore-title">
+                  Restore and move this learner?
+                </h3>
+
+                <p id="teacher-edit-learner-restore-description">
+                  This learner is currently archived. Saving will move them to {selectedSection.schoolYear} · Grade {selectedSection.grade} · {selectedSection.name} and restore their previous active or inactive status.
+                </p>
+              </div>
+
+              <div className="teacher-edit-learner-modal-actions">
+                <button
+                  type="button"
+                  className="teacher-edit-learner-modal-cancel"
+                  onClick={() =>
+                    setArchiveMoveConfirmOpen(
+                      false
+                    )
+                  }
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className="teacher-edit-learner-modal-confirm"
+                  onClick={() => {
+                    setArchiveMoveConfirmOpen(
+                      false
+                    );
+
+                    void handleSave(
+                      true
+                    );
+                  }}
+                >
+                  Restore & Move
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
     </TeacherLayout>

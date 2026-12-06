@@ -54,6 +54,7 @@ interface Activity {
 
   status: string;
 
+  libraryVisible: boolean;
   trashed: boolean;
 }
 
@@ -138,6 +139,12 @@ function TeacherActivityDetailsPage() {
     setActionError,
   ] =
     useState("");
+
+  const [
+    trashConfirmOpen,
+    setTrashConfirmOpen,
+  ] =
+    useState(false);
 
   /*
    * =========================
@@ -280,6 +287,10 @@ function TeacherActivityDetailsPage() {
                     data.status ??
                     "active",
 
+                  libraryVisible:
+                    data.libraryVisible !==
+                    false,
+
                   trashed:
                     data.trashed ===
                     true,
@@ -343,19 +354,6 @@ function TeacherActivityDetailsPage() {
 
       const trash =
         !activity.trashed;
-
-      const confirmed =
-        window.confirm(
-          trash
-            ? `${activity.title} will be hidden from the library and new assignments. Existing assignments and results will stay saved. You can restore it from Trash.\n\nMove to Trash?`
-            : `${activity.title} will return to the Activity Library.\n\nRestore activity?`
-        );
-
-      if (
-        !confirmed
-      ) {
-        return;
-      }
 
       try {
         setUpdatingTrash(
@@ -684,7 +682,9 @@ function TeacherActivityDetailsPage() {
                   type="button"
                   className="teacher-activity-details-action primary"
                   disabled={
-                    updatingTrash
+                    updatingTrash ||
+                    activity.trashed ||
+                    !activity.libraryVisible
                   }
                   onClick={() =>
                     navigate(
@@ -707,7 +707,8 @@ function TeacherActivityDetailsPage() {
                   type="button"
                   className="teacher-activity-details-action"
                   disabled={
-                    updatingTrash
+                    updatingTrash ||
+                    !activity.libraryVisible
                   }
                   onClick={() =>
                     navigate(
@@ -735,9 +736,11 @@ function TeacherActivityDetailsPage() {
                   disabled={
                     updatingTrash
                   }
-                  onClick={() => {
-                    void handleTrashToggle();
-                  }}
+                  onClick={() =>
+                    setTrashConfirmOpen(
+                      true
+                    )
+                  }
                 >
                   <strong>
                     {updatingTrash
@@ -760,6 +763,104 @@ function TeacherActivityDetailsPage() {
             </section>
 
           </>
+        )}
+
+      {trashConfirmOpen &&
+        activity && (
+          <div
+            className="teacher-activity-details-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (
+                event.target ===
+                event.currentTarget
+              ) {
+                setTrashConfirmOpen(
+                  false
+                );
+              }
+            }}
+          >
+            <div
+              className="teacher-activity-details-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="teacher-activity-trash-title"
+              aria-describedby="teacher-activity-trash-description"
+            >
+              <div
+                className={`teacher-activity-details-modal-icon ${
+                  activity.trashed
+                    ? "restore"
+                    : "danger"
+                }`}
+              >
+                {activity.trashed
+                  ? "↺"
+                  : "!"}
+              </div>
+
+              <div className="teacher-activity-details-modal-copy">
+                <span>
+                  {activity.trashed
+                    ? "RESTORE ACTIVITY"
+                    : "MOVE TO TRASH"}
+                </span>
+
+                <h3 id="teacher-activity-trash-title">
+                  {activity.trashed
+                    ? "Restore this activity?"
+                    : "Move this activity to Trash?"}
+                </h3>
+
+                <p id="teacher-activity-trash-description">
+                  {activity.trashed
+                    ? `${activity.title} will return to the Activity Library and can be used for new assignments again.`
+                    : `${activity.title} will be hidden from the library and new assignments. Existing assignments and results will remain saved, and you can restore it later from Trash.`}
+                </p>
+              </div>
+
+              <div className="teacher-activity-details-modal-actions">
+                <button
+                  type="button"
+                  className="teacher-activity-details-modal-cancel"
+                  disabled={
+                    updatingTrash
+                  }
+                  onClick={() =>
+                    setTrashConfirmOpen(
+                      false
+                    )
+                  }
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className={`teacher-activity-details-modal-confirm ${
+                    activity.trashed
+                      ? "restore"
+                      : "danger"
+                  }`}
+                  disabled={
+                    updatingTrash
+                  }
+                  onClick={() => {
+                    setTrashConfirmOpen(
+                      false
+                    );
+
+                    void handleTrashToggle();
+                  }}
+                >
+                  {activity.trashed
+                    ? "Restore Activity"
+                    : "Move to Trash"}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
     </TeacherLayout>

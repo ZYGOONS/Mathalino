@@ -36,6 +36,8 @@ interface Learner {
 
   firstName: string;
   lastName: string;
+  suffix: string;
+  storedFullName: string;
 
   grade: string;
   section: string;
@@ -172,6 +174,14 @@ function TeacherLearnerDetailsPage() {
                     data.lastName ??
                     "",
 
+                  suffix:
+                    data.suffix ??
+                    "",
+
+                  storedFullName:
+                    data.fullName ??
+                    "",
+
                   grade:
                     data.grade ??
                     "",
@@ -280,9 +290,11 @@ function TeacherLearnerDetailsPage() {
 
   const fullName =
     learner
-      ? [
+      ? learner.storedFullName.trim() ||
+        [
           learner.firstName,
           learner.lastName,
+          learner.suffix,
         ]
           .filter(Boolean)
           .join(" ")

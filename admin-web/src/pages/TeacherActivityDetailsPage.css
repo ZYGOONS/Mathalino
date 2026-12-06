@@ -514,3 +514,166 @@
     width: 100%;
   }
 }
+
+/* =========================
+   CONFIRMATION MODAL
+   ========================= */
+
+.teacher-activity-details-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 24px;
+
+  background: rgba(15, 42, 48, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.teacher-activity-details-modal {
+  width: min(100%, 470px);
+  box-sizing: border-box;
+
+  padding: 28px;
+
+  border: 1px solid #d9e5e2;
+  border-radius: 20px;
+
+  background: #ffffff;
+
+  box-shadow: 0 24px 70px rgba(18, 54, 61, 0.18);
+}
+
+.teacher-activity-details-modal-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+
+  border-radius: 14px;
+
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.teacher-activity-details-modal-icon.danger {
+  background: #fff0ee;
+  color: #a33c33;
+}
+
+.teacher-activity-details-modal-icon.restore {
+  background: #eaf7f3;
+  color: #007d72;
+}
+
+.teacher-activity-details-modal-copy > span {
+  color: #007d72;
+
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+}
+
+.teacher-activity-details-modal-copy h3 {
+  margin: 7px 0 9px;
+
+  color: #153844;
+
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.teacher-activity-details-modal-copy p {
+  margin: 0;
+
+  color: #667a80;
+
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.teacher-activity-details-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+
+  margin-top: 24px;
+  padding-top: 20px;
+
+  border-top: 1px solid #e6eeec;
+}
+
+.teacher-activity-details-modal-cancel,
+.teacher-activity-details-modal-confirm {
+  min-height: 40px;
+  padding: 0 18px;
+
+  border-radius: 20px;
+
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.teacher-activity-details-modal-cancel {
+  border: 1px solid #cbd9d6;
+
+  background: #ffffff;
+  color: #53666b;
+}
+
+.teacher-activity-details-modal-confirm.restore {
+  border: 1px solid #007d72;
+
+  background: #007d72;
+  color: #ffffff;
+}
+
+.teacher-activity-details-modal-confirm.danger {
+  border: 1px solid #b94a40;
+
+  background: #b94a40;
+  color: #ffffff;
+}
+
+.teacher-activity-details-modal-cancel:hover:not(:disabled) {
+  background: #f5f8f7;
+}
+
+.teacher-activity-details-modal-confirm.restore:hover:not(:disabled) {
+  background: #006d64;
+}
+
+.teacher-activity-details-modal-confirm.danger:hover:not(:disabled) {
+  background: #a23e36;
+}
+
+.teacher-activity-details-modal-cancel:disabled,
+.teacher-activity-details-modal-confirm:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 500px) {
+  .teacher-activity-details-modal {
+    padding: 22px;
+  }
+
+  .teacher-activity-details-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .teacher-activity-details-modal-cancel,
+  .teacher-activity-details-modal-confirm {
+    width: 100%;
+  }
+}

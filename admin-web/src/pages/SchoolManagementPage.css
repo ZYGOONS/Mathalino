@@ -1,0 +1,273 @@
+.school-admin-page {
+  min-height: 100vh;
+  background: #f5f8f8;
+  color: #153844;
+}
+
+.school-admin-shell {
+  width: min(1100px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 34px 0 60px;
+}
+
+.school-admin-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+
+.school-admin-back {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #007d72;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.school-admin-eyebrow,
+.school-admin-create span,
+.school-admin-list-heading span {
+  display: block;
+  margin-bottom: 6px;
+  color: #007d72;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+}
+
+.school-admin-header h1,
+.school-admin-create h2,
+.school-admin-list-heading h2 {
+  margin: 0;
+  color: #102d3c;
+}
+
+.school-admin-header h1 {
+  font-size: 30px;
+}
+
+.school-admin-header p,
+.school-admin-list-heading p {
+  margin: 8px 0 0;
+  color: #71838b;
+  font-size: 13px;
+}
+
+.school-admin-count {
+  min-width: 135px;
+  padding: 14px 18px;
+  border: 1px solid #cfe2dd;
+  border-radius: 15px;
+  background: #fff;
+  text-align: center;
+}
+
+.school-admin-count strong {
+  display: block;
+  color: #007d72;
+  font-size: 24px;
+}
+
+.school-admin-count span {
+  color: #71838b;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.school-admin-alert {
+  margin-bottom: 16px;
+  padding: 12px 15px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.school-admin-alert.error {
+  border: 1px solid #efc4c4;
+  background: #fff1f1;
+  color: #8c3939;
+}
+
+.school-admin-alert.success {
+  border: 1px solid #bcded3;
+  background: #edf8f4;
+  color: #0f6f49;
+}
+
+.school-admin-create,
+.school-admin-list-section {
+  margin-bottom: 20px;
+  padding: 22px;
+  border: 1px solid #d7e2df;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.school-admin-create h2,
+.school-admin-list-heading h2 {
+  font-size: 18px;
+}
+
+.school-admin-create-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.school-admin-create-form input,
+.school-admin-card-copy input {
+  min-height: 42px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border: 1px solid #cfdcda;
+  border-radius: 11px;
+  background: #fff;
+  color: #153844;
+  font: inherit;
+  outline: none;
+}
+
+.school-admin-create-form input:focus,
+.school-admin-card-copy input:focus {
+  border-color: #70b9ac;
+  box-shadow: 0 0 0 3px rgba(0, 125, 114, 0.08);
+}
+
+.school-admin-create-form button,
+.school-admin-card-actions button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: #007d72;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.school-admin-create-form button:disabled,
+.school-admin-card-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.school-admin-list-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 16px;
+}
+
+.school-admin-list-heading p {
+  max-width: 410px;
+  text-align: right;
+}
+
+.school-admin-list {
+  display: grid;
+  gap: 10px;
+}
+
+.school-admin-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 15px 16px;
+  border: 1px solid #dbe6e3;
+  border-radius: 14px;
+  background: #fbfdfc;
+}
+
+.school-admin-card.inactive {
+  background: #f7f8f8;
+  opacity: 0.78;
+}
+
+.school-admin-card-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.school-admin-card-copy h3 {
+  margin: 0 0 6px;
+  color: #153844;
+  font-size: 14px;
+}
+
+.school-admin-status {
+  display: inline-flex;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.school-admin-status.active {
+  background: #e8f6f1;
+  color: #0f6f49;
+}
+
+.school-admin-status.inactive {
+  background: #eef1f1;
+  color: #6f7f84;
+}
+
+.school-admin-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.school-admin-card-actions button.secondary {
+  border: 1px solid #bcd5cf;
+  background: #fff;
+  color: #32615f;
+}
+
+.school-admin-card-actions button.danger {
+  background: #8f3c3c;
+}
+
+.school-admin-empty {
+  padding: 36px 20px;
+  border: 1px dashed #cfdcda;
+  border-radius: 14px;
+  color: #71838b;
+  text-align: center;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .school-admin-shell {
+    width: min(100% - 24px, 1100px);
+  }
+
+  .school-admin-header,
+  .school-admin-list-heading,
+  .school-admin-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .school-admin-list-heading p {
+    text-align: left;
+  }
+
+  .school-admin-create-form {
+    grid-template-columns: 1fr;
+  }
+
+  .school-admin-card-actions {
+    flex-wrap: wrap;
+  }
+}

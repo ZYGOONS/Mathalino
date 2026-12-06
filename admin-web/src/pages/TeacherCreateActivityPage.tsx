@@ -455,12 +455,12 @@ function TeacherCreateActivityPage() {
           questionCount
         ) ||
         questionCount <
-          1 ||
+          5 ||
         questionCount >
           100
       ) {
         nextErrors.questionCount =
-          "Question count must be from 1 to 100.";
+          "Question count must be from 5 to 100.";
       }
 
       setErrors(
@@ -964,7 +964,7 @@ function TeacherCreateActivityPage() {
             <input
               id="activity-question-count"
               type="number"
-              min="1"
+              min="5"
               max="100"
               value={
                 form.questionCount

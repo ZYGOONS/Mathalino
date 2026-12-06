@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useState,
   type FormEvent,
 } from "react";
@@ -16,10 +17,14 @@ import {
 } from "firebase/auth";
 
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  query,
   runTransaction,
   serverTimestamp,
+  where,
 } from "firebase/firestore";
 
 import {
@@ -41,9 +46,55 @@ const TEACHER_TITLES = [
   "No title",
 ];
 
-const TEACHER_SCHOOLS = [
-  "University of Cebu - Banilad",
-];
+interface SchoolOption {
+  id: string;
+  name: string;
+}
+
+function validSuffix(
+  value: string
+): boolean {
+  const suffix =
+    value.trim();
+
+  return suffix.length <= 20 &&
+    !/[\u0000-\u001F\u007F]/.test(
+      suffix
+    );
+}
+
+function normalizeMiddleInitial(
+  value: string
+): string {
+  const normalized =
+    value
+      .trim()
+      .replace(/\.+$/, "")
+      .slice(0, 1)
+      .toUpperCase();
+
+  return normalized
+    ? `${normalized}.`
+    : "";
+}
+
+function composeFullName(
+  firstName: string,
+  middleInitial: string,
+  lastName: string,
+  suffix: string
+): string {
+  return [
+    firstName.trim(),
+    normalizeMiddleInitial(
+      middleInitial
+    ),
+    lastName.trim(),
+    suffix.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 function getFirebaseErrorCode(
   error: unknown
@@ -344,6 +395,11 @@ function LoginPage() {
   ] = useState("");
 
   const [
+    registrationSuffix,
+    setRegistrationSuffix,
+  ] = useState("");
+
+  const [
     registrationEmail,
     setRegistrationEmail,
   ] = useState("");
@@ -352,6 +408,16 @@ function LoginPage() {
     registrationSchool,
     setRegistrationSchool,
   ] = useState("");
+
+  const [
+    registrationSchools,
+    setRegistrationSchools,
+  ] = useState<SchoolOption[]>([]);
+
+  const [
+    registrationSchoolsLoading,
+    setRegistrationSchoolsLoading,
+  ] = useState(false);
 
   const [
     registrationPassword,
@@ -387,6 +453,108 @@ function LoginPage() {
     registrationSuccess,
     setRegistrationSuccess,
   ] = useState("");
+
+  useEffect(() => {
+    if (
+      !registrationOpen
+    ) {
+      return;
+    }
+
+    let active = true;
+
+    const loadSchools =
+      async () => {
+        try {
+          setRegistrationSchoolsLoading(
+            true
+          );
+
+          const snapshot =
+            await getDocs(
+              query(
+                collection(
+                  db,
+                  "schools"
+                ),
+                where(
+                  "active",
+                  "==",
+                  true
+                )
+              )
+            );
+
+          if (!active) {
+            return;
+          }
+
+          const schools =
+            snapshot.docs
+              .map((schoolDocument) => ({
+                id:
+                  schoolDocument.id,
+                name:
+                  String(
+                    schoolDocument.data().name ??
+                      ""
+                  ).trim(),
+              }))
+              .filter((school) =>
+                Boolean(
+                  school.name
+                )
+              )
+              .sort((a, b) =>
+                a.name.localeCompare(
+                  b.name
+                )
+              );
+
+          setRegistrationSchools(
+            schools
+          );
+
+          setRegistrationSchool(
+            (current) =>
+              schools.some(
+                (school) =>
+                  school.id ===
+                  current
+              )
+                ? current
+                : ""
+          );
+        } catch (schoolError) {
+          console.error(
+            "Unable to load active schools:",
+            schoolError
+          );
+
+          if (active) {
+            setRegistrationSchools(
+              []
+            );
+
+            setRegistrationError(
+              "Unable to load active schools. Please try again."
+            );
+          }
+        } finally {
+          if (active) {
+            setRegistrationSchoolsLoading(
+              false
+            );
+          }
+        }
+      };
+
+    void loadSchools();
+
+    return () => {
+      active = false;
+    };
+  }, [registrationOpen]);
 
   const handleSubmit =
     async (
@@ -478,6 +646,49 @@ function LoginPage() {
           role ===
           "teacher"
         ) {
+          const approvalStatus =
+            String(
+              data.approvalStatus ??
+                ""
+            )
+              .trim()
+              .toLowerCase();
+
+          /*
+           * Teachers created before the approval
+           * workflow have no approvalStatus and
+           * remain usable as legacy-approved users.
+           */
+          if (
+            approvalStatus ===
+            "pending"
+          ) {
+            await signOut(
+              auth
+            );
+
+            setError(
+              "Your teacher registration is pending administrator approval."
+            );
+
+            return;
+          }
+
+          if (
+            approvalStatus ===
+            "rejected"
+          ) {
+            await signOut(
+              auth
+            );
+
+            setError(
+              "Your teacher registration was not approved. Contact the Mathalino administrator."
+            );
+
+            return;
+          }
+
           navigate(
             "/teacher-dashboard",
             {
@@ -730,13 +941,24 @@ function LoginPage() {
       const lastName =
         registrationLastName.trim();
 
+      const suffix =
+        registrationSuffix.trim();
+
       const normalizedEmail =
         registrationEmail
           .trim()
           .toLowerCase();
 
+      const selectedSchool =
+        registrationSchools.find(
+          (school) =>
+            school.id ===
+            registrationSchool
+        );
+
       const school =
-        registrationSchool.trim();
+        selectedSchool?.name ??
+        "";
 
       const newPassword =
         registrationPassword;
@@ -781,6 +1003,18 @@ function LoginPage() {
       }
 
       if (
+        !validSuffix(
+          suffix
+        )
+      ) {
+        setRegistrationError(
+          "Suffix must be 20 characters or less and cannot contain control characters."
+        );
+
+        return;
+      }
+
+      if (
         !normalizedEmail ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
           normalizedEmail
@@ -794,12 +1028,11 @@ function LoginPage() {
       }
 
       if (
-        !TEACHER_SCHOOLS.includes(
-          school
-        )
+        !selectedSchool ||
+        !school
       ) {
         setRegistrationError(
-          "Select a school or organization."
+          "Select an active school or organization."
         );
 
         return;
@@ -850,15 +1083,13 @@ function LoginPage() {
         return;
       }
 
-      const fullName = [
-        firstName,
-        middleInitial
-          ? `${middleInitial}.`
-          : null,
-        lastName,
-      ]
-        .filter(Boolean)
-        .join(" ");
+      const fullName =
+        composeFullName(
+          firstName,
+          middleInitial,
+          lastName,
+          suffix
+        );
 
       const displayName =
         title ===
@@ -920,6 +1151,8 @@ function LoginPage() {
 
                   lastName,
 
+                  suffix,
+
                   fullName,
 
                   displayName,
@@ -931,6 +1164,12 @@ function LoginPage() {
                     "teacher",
 
                   school,
+
+                  schoolId:
+                    selectedSchool.id,
+
+                  approvalStatus:
+                    "pending",
 
                   createdAt:
                     serverTimestamp(),
@@ -972,7 +1211,7 @@ function LoginPage() {
         setPassword("");
 
         setRegistrationSuccess(
-          "Teacher account created successfully. You can now sign in using your new account."
+          "Teacher registration submitted successfully. An administrator must approve your account before you can sign in."
         );
       } catch (
         registrationRequestError
@@ -1791,6 +2030,47 @@ function LoginPage() {
 
                         </div>
 
+                        <div className="teacher-register-field">
+
+                          <label htmlFor="registration-suffix">
+                            Suffix
+                            {" "}
+                            <span className="teacher-register-optional">
+                              (optional)
+                            </span>
+                          </label>
+
+                          <div className="teacher-register-input-wrapper">
+
+                            <input
+                              id="registration-suffix"
+                              type="text"
+                              autoComplete="honorific-suffix"
+                              placeholder="e.g. Jr., Sr., II, III"
+                              maxLength={20}
+                              value={
+                                registrationSuffix
+                              }
+                              disabled={
+                                registrationLoading
+                              }
+                              onChange={(
+                                event
+                              ) => {
+                                setRegistrationSuffix(
+                                  event.target.value
+                                );
+
+                                setRegistrationError(
+                                  ""
+                                );
+                              }}
+                            />
+
+                          </div>
+
+                        </div>
+
                       </div>
 
                     </section>
@@ -1871,7 +2151,8 @@ function LoginPage() {
                               registrationSchool
                             }
                             disabled={
-                              registrationLoading
+                              registrationLoading ||
+                              registrationSchoolsLoading
                             }
                             onChange={(
                               event
@@ -1891,15 +2172,15 @@ function LoginPage() {
                               Select school or organization
                             </option>
 
-                            {TEACHER_SCHOOLS.map(
+                            {registrationSchools.map(
                               (
                                 school
                               ) => (
                                 <option
-                                  key={school}
-                                  value={school}
+                                  key={school.id}
+                                  value={school.id}
                                 >
-                                  {school}
+                                  {school.name}
                                 </option>
                               )
                             )}

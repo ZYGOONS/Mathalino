@@ -41,6 +41,8 @@ interface Learner {
 
   firstName: string;
   lastName: string;
+  suffix: string;
+  storedFullName: string;
 
   grade: string;
   section: string;
@@ -93,9 +95,16 @@ function fullName(
   learner:
     Learner
 ): string {
+  if (
+    learner.storedFullName.trim()
+  ) {
+    return learner.storedFullName.trim();
+  }
+
   return [
     learner.firstName,
     learner.lastName,
+    learner.suffix,
   ]
     .filter(Boolean)
     .join(" ");
@@ -279,6 +288,18 @@ function TeacherLearnersPage() {
                           lastName:
                             String(
                               data.lastName ??
+                                ""
+                            ),
+
+                          suffix:
+                            String(
+                              data.suffix ??
+                                ""
+                            ),
+
+                          storedFullName:
+                            String(
+                              data.fullName ??
                                 ""
                             ),
 

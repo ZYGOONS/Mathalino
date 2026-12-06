@@ -200,3 +200,60 @@
     font-size: 23px;
   }
 }
+
+.details-approval {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 18px 0 22px;
+  padding: 16px 18px;
+  border: 1px solid #cfe2dd;
+  border-radius: 14px;
+  background: #f6fbf9;
+}
+
+.details-approval strong {
+  display: block;
+  margin-top: 5px;
+  color: #153844;
+}
+
+.details-approval-actions {
+  display: flex;
+  gap: 9px;
+}
+
+.details-approval-actions button {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: #007d72;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.details-approval-actions button.reject {
+  background: #8f3c3c;
+}
+
+.details-approval-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.details-success {
+  margin: 6px 0 0;
+  color: #0f6f49;
+  font-size: 12px;
+}
+
+@media (max-width: 620px) {
+  .details-approval {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

@@ -16,8 +16,11 @@ import {
 import {
   collection,
   doc,
+  getDocs,
+  query,
   runTransaction,
   serverTimestamp,
+  where,
 } from "firebase/firestore";
 
 import {
@@ -50,6 +53,237 @@ const MAX_CSV_BYTES =
 
 const MAX_CSV_LEARNERS =
   200;
+
+type CsvPreviewRowWithSuffix =
+  CsvPreviewRow & {
+    suffix: string;
+  };
+
+function validSuffix(
+  value: string
+): boolean {
+  const suffix =
+    value.trim();
+
+  return (
+    suffix.length <= 20 &&
+    !/[\u0000-\u001F\u007F]/.test(
+      suffix
+    )
+  );
+}
+
+function learnerFullName(
+  firstName: string,
+  lastName: string,
+  suffix: string
+): string {
+  return [
+    firstName.trim(),
+    lastName.trim(),
+    suffix.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function normalizedText(
+  value: unknown
+): string {
+  return String(
+    value ?? ""
+  )
+    .trim()
+    .toLocaleLowerCase();
+}
+
+function learnerIdentityKey(
+  value: {
+    firstName?: unknown;
+    lastName?: unknown;
+    suffix?: unknown;
+    grade?: unknown;
+    section?: unknown;
+    age?: unknown;
+  }
+): string {
+  return [
+    normalizedText(
+      value.firstName
+    ),
+    normalizedText(
+      value.lastName
+    ),
+    normalizedText(
+      value.suffix
+    ),
+    normalizeGrade(
+      value.grade
+    ) ??
+      normalizedText(
+        value.grade
+      ),
+    cleanSectionName(
+      String(
+        value.section ??
+          ""
+      )
+    )
+      .toLocaleLowerCase(),
+    normalizedText(
+      value.age
+    ),
+  ].join("|");
+}
+
+function parseCsvRecords(
+  text: string
+): string[][] {
+  const source =
+    text.replace(
+      /^\uFEFF/,
+      ""
+    );
+
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let value = "";
+  let quoted = false;
+
+  for (
+    let index = 0;
+    index < source.length;
+    index += 1
+  ) {
+    const char =
+      source[index];
+
+    if (quoted) {
+      if (char === '"') {
+        if (
+          source[index + 1] ===
+          '"'
+        ) {
+          value += '"';
+          index += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        value += char;
+      }
+
+      continue;
+    }
+
+    if (char === '"') {
+      quoted = true;
+      continue;
+    }
+
+    if (char === ",") {
+      row.push(value);
+      value = "";
+      continue;
+    }
+
+    if (
+      char === "\n" ||
+      char === "\r"
+    ) {
+      if (
+        char === "\r" &&
+        source[index + 1] ===
+          "\n"
+      ) {
+        index += 1;
+      }
+
+      row.push(value);
+      rows.push(row);
+      row = [];
+      value = "";
+      continue;
+    }
+
+    value += char;
+  }
+
+  if (
+    value.length > 0 ||
+    row.length > 0
+  ) {
+    row.push(value);
+    rows.push(row);
+  }
+
+  return rows.filter(
+    (cells) =>
+      cells.some(
+        (cell) =>
+          cell.trim().length > 0
+      )
+  );
+}
+
+function suffixValuesFromCsv(
+  text: string
+): string[] {
+  const records =
+    parseCsvRecords(
+      text
+    );
+
+  if (records.length === 0) {
+    return [];
+  }
+
+  const suffixIndexes =
+    records[0]
+      .map(
+        (header, index) => ({
+          header:
+            header
+              .trim()
+              .toLocaleLowerCase(),
+          index,
+        })
+      )
+      .filter(
+        (entry) =>
+          entry.header ===
+          "suffix"
+      );
+
+  if (
+    suffixIndexes.length > 1
+  ) {
+    throw new Error(
+      "CSV contains more than one suffix column."
+    );
+  }
+
+  if (
+    suffixIndexes.length === 0
+  ) {
+    return records
+      .slice(1)
+      .map(() => "");
+  }
+
+  const suffixIndex =
+    suffixIndexes[0].index;
+
+  return records
+    .slice(1)
+    .map(
+      (cells) =>
+        String(
+          cells[suffixIndex] ??
+            ""
+        ).trim()
+    );
+}
 
 interface RegistrySection {
   grade: SupportedGrade;
@@ -249,7 +483,7 @@ function TeacherImportLearnersPage() {
     setRows,
   ] =
     useState<
-      CsvPreviewRow[]
+      CsvPreviewRowWithSuffix[]
     >([]);
 
   const [
@@ -507,6 +741,11 @@ function TeacherImportLearnersPage() {
             text
           );
 
+        const suffixValues =
+          suffixValuesFromCsv(
+            text
+          );
+
         if (
           preview.length >
           MAX_CSV_LEARNERS
@@ -526,39 +765,144 @@ function TeacherImportLearnersPage() {
          * The school year comes from that
          * registered section.
          */
-        const validatedPreview =
+        const existingSnapshot =
+          await getDocs(
+            query(
+              collection(
+                db,
+                "learners"
+              ),
+              where(
+                "teacherId",
+                "==",
+                teacherId
+              )
+            )
+          );
+
+        const existingKeys =
+          new Set(
+            existingSnapshot.docs.map(
+              (document) =>
+                learnerIdentityKey(
+                  document.data()
+                )
+            )
+          );
+
+        const csvKeys =
+          new Set<string>();
+
+        const validatedPreview:
+          CsvPreviewRowWithSuffix[] =
           preview.map(
             (
-              row
+              row,
+              index
             ) => {
+              const suffix =
+                String(
+                  suffixValues[index] ??
+                    ""
+                ).trim();
+
+              const errors = [
+                ...row.errors,
+              ];
+
               if (
-                row.errors.length >
-                  0 ||
-                row.duplicateReason
+                !validSuffix(
+                  suffix
+                )
               ) {
-                return row;
+                errors.push(
+                  "Suffix must be 20 characters or fewer and cannot contain control characters."
+                );
+              }
+
+              const identityKey =
+                learnerIdentityKey({
+                  firstName:
+                    row.firstName,
+                  lastName:
+                    row.lastName,
+                  suffix,
+                  grade:
+                    row.grade,
+                  section:
+                    row.section,
+                  age:
+                    row.age,
+                });
+
+              let duplicateReason:
+                string | null =
+                suffix
+                  ? null
+                  : row.duplicateReason ??
+                    null;
+
+              if (suffix) {
+                if (
+                  existingKeys.has(
+                    identityKey
+                  )
+                ) {
+                  duplicateReason =
+                    "This learner already exists.";
+                } else if (
+                  csvKeys.has(
+                    identityKey
+                  )
+                ) {
+                  duplicateReason =
+                    "Duplicate learner in this CSV file.";
+                }
+              }
+
+              csvKeys.add(
+                identityKey
+              );
+
+              const nextRow:
+                CsvPreviewRowWithSuffix = {
+                ...row,
+                suffix,
+                errors,
+                duplicateReason,
+                selected:
+                  errors.length === 0 &&
+                  !duplicateReason
+                    ? row.selected
+                    : false,
+              };
+
+              if (
+                nextRow.errors.length >
+                  0 ||
+                nextRow.duplicateReason
+              ) {
+                return nextRow;
               }
 
               const sectionError =
                 sectionValidationMessage(
-                  row,
+                  nextRow,
                   sections
                 );
 
               if (
                 !sectionError
               ) {
-                return row;
+                return nextRow;
               }
 
               return {
-                ...row,
-
+                ...nextRow,
                 selected:
                   false,
-
                 errors: [
-                  ...row.errors,
+                  ...nextRow.errors,
                   sectionError,
                 ],
               };
@@ -977,6 +1321,16 @@ function TeacherImportLearnersPage() {
 
                   lastName:
                     row.lastName.trim(),
+
+                  suffix:
+                    row.suffix.trim(),
+
+                  fullName:
+                    learnerFullName(
+                      row.firstName,
+                      row.lastName,
+                      row.suffix
+                    ),
 
                   /*
                    * Use the canonical registered
@@ -1610,6 +1964,7 @@ function TeacherImportLearnersPage() {
                                 [
                                   row.firstName,
                                   row.lastName,
+                                  row.suffix,
                                 ]
                                   .filter(
                                     Boolean

@@ -6,6 +6,7 @@ import {
 
 import {
   useNavigate,
+  useSearchParams,
 } from "react-router";
 
 import {
@@ -151,6 +152,7 @@ function getDisplayName(
       data.firstName,
       data.middleInitial,
       data.lastName,
+      data.suffix,
     ]
       .filter(
         Boolean
@@ -210,6 +212,39 @@ function renderStatus(
     );
   }
 
+  if (
+    normalizedStatus ===
+    "pending"
+  ) {
+    return (
+      <span className="account-status account-status-pending">
+        Pending approval
+      </span>
+    );
+  }
+
+  if (
+    normalizedStatus ===
+    "approved"
+  ) {
+    return (
+      <span className="account-status account-status-active">
+        Approved
+      </span>
+    );
+  }
+
+  if (
+    normalizedStatus ===
+    "rejected"
+  ) {
+    return (
+      <span className="account-status account-status-rejected">
+        Rejected
+      </span>
+    );
+  }
+
   return (
     <span className="account-muted">
       —
@@ -225,12 +260,25 @@ function UserAccountsPage() {
   const navigate =
     useNavigate();
 
+  const [searchParams] =
+    useSearchParams();
+
+  const requestedTab =
+    searchParams
+      .get("tab")
+      ?.trim()
+      .toLowerCase();
+
   const [
     activeTab,
     setActiveTab,
   ] =
     useState<UserTab>(
-      "Learners"
+      requestedTab === "teachers"
+        ? "Teachers"
+        : requestedTab === "guardians"
+          ? "Guardians"
+          : "Learners"
     );
 
   const [
@@ -380,9 +428,13 @@ function UserAccountsPage() {
                       "—",
 
                     status:
-                      data.status ??
-                      data.accountStatus ??
-                      "—",
+                      activeTab ===
+                      "Teachers"
+                        ? data.approvalStatus ??
+                          "approved"
+                        : data.status ??
+                          data.accountStatus ??
+                          "—",
 
                     registered:
                       formatTimestamp(
@@ -648,7 +700,9 @@ function UserAccountsPage() {
       <tr>
         <td
           colSpan={
-            5
+            activeTab === "Teachers"
+              ? 6
+              : 5
           }
           className="accounts-empty"
         >
@@ -766,6 +820,10 @@ function UserAccountsPage() {
             </th>
 
             <th>
+              Approval Status
+            </th>
+
+            <th>
               Registered
             </th>
 
@@ -803,6 +861,12 @@ function UserAccountsPage() {
                       {
                         account.school
                       }
+                    </td>
+
+                    <td>
+                      {renderStatus(
+                        account.status
+                      )}
                     </td>
 
                     <td>
@@ -974,7 +1038,7 @@ function UserAccountsPage() {
             </button>
 
             <span className="accounts-eyebrow">
-              ADMINISTRATOR · VIEW ONLY
+              ADMINISTRATOR · ACCOUNT MANAGEMENT
             </span>
 
             <h1>
@@ -983,8 +1047,8 @@ function UserAccountsPage() {
 
             <p className="accounts-description">
               Browse registered Mathalino
-              accounts and review their
-              information.
+              accounts, review information,
+              and process teacher registrations.
             </p>
 
           </div>

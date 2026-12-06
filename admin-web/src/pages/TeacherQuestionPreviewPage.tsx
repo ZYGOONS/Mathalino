@@ -949,6 +949,20 @@ function TeacherQuestionPreviewPage() {
             : questions;
 
         if (
+          !Number.isInteger(
+            activity.questionCount
+          ) ||
+          activity.questionCount <
+            5 ||
+          activity.questionCount >
+            100
+        ) {
+          throw new Error(
+            "Activities must contain 5 to 100 questions before saving question content."
+          );
+        }
+
+        if (
           finalQuestions.length !==
           activity.questionCount
         ) {

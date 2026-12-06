@@ -74,6 +74,7 @@ function getAccountName(
     data.firstName,
     data.middleInitial,
     data.lastName,
+    data.suffix,
   ]
     .filter(
       (value) =>
@@ -255,6 +256,27 @@ function UsersIcon() {
       />
       <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
       <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
+function SchoolIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 21h18" />
+      <path d="M5 21V8l7-4 7 4v13" />
+      <path d="M9 21v-5h6v5" />
+      <path d="M8 11h.01" />
+      <path d="M12 11h.01" />
+      <path d="M16 11h.01" />
     </svg>
   );
 }
@@ -623,9 +645,15 @@ function DashboardPage() {
                     role:
                       role as AccountRole,
                     status:
-                      normalizeStatus(
-                        data.status
-                      ),
+                      role ===
+                      "teacher"
+                        ? normalizeStatus(
+                            data.approvalStatus ??
+                              "approved"
+                          )
+                        : normalizeStatus(
+                            data.status
+                          ),
                     createdAt:
                       data.createdAt ??
                       null,
@@ -745,6 +773,17 @@ function DashboardPage() {
     [userAccounts]
   );
 
+  const pendingTeacherCount = useMemo(
+    () =>
+      userAccounts.filter(
+        (account) =>
+          account.role === "teacher" &&
+          normalizeStatus(account.status) ===
+            "pending"
+      ).length,
+    [userAccounts]
+  );
+
   const learnerCount =
     learnerAccounts.length;
 
@@ -854,6 +893,46 @@ function DashboardPage() {
                   User Accounts
                 </span>
               </button>
+
+              <button
+                type="button"
+                className="admin-dashboard-nav-item"
+                onClick={() =>
+                  navigate(
+                    "/users?tab=teachers"
+                  )
+                }
+              >
+                <span className="admin-dashboard-nav-icon">
+                  <TeacherIcon />
+                </span>
+
+                <span>
+                  Teacher Approvals
+                </span>
+
+                <span className="admin-dashboard-nav-badge">
+                  {loading
+                    ? "—"
+                    : pendingTeacherCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="admin-dashboard-nav-item"
+                onClick={() =>
+                  navigate("/schools")
+                }
+              >
+                <span className="admin-dashboard-nav-icon">
+                  <SchoolIcon />
+                </span>
+
+                <span>
+                  Schools
+                </span>
+              </button>
             </nav>
           </div>
 
@@ -869,8 +948,8 @@ function DashboardPage() {
                 </strong>
 
                 <span>
-                  View-only account
-                  oversight
+                  Account and school
+                  administration
                 </span>
               </div>
             </div>
@@ -912,7 +991,7 @@ function DashboardPage() {
             <div className="admin-dashboard-readonly">
               <EyeIcon />
               <span>
-                View-only access
+                Administrative access
               </span>
             </div>
           </header>
@@ -1084,6 +1163,72 @@ function DashboardPage() {
                 </div>
               </button>
 
+              <button
+                type="button"
+                className="admin-dashboard-quick-card"
+                onClick={() =>
+                  navigate("/schools")
+                }
+              >
+                <div className="admin-dashboard-quick-icon">
+                  <SchoolIcon />
+                </div>
+
+                <div className="admin-dashboard-quick-content">
+                  <span>
+                    REGISTRATION SETTINGS
+                  </span>
+
+                  <h4>
+                    School Management
+                  </h4>
+
+                  <p>
+                    Add, rename, deactivate, or reactivate schools available to new teacher accounts.
+                  </p>
+                </div>
+
+                <div className="admin-dashboard-quick-arrow">
+                  <ArrowIcon />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="admin-dashboard-quick-card"
+                onClick={() =>
+                  navigate(
+                    "/users?tab=teachers"
+                  )
+                }
+              >
+                <div className="admin-dashboard-quick-icon">
+                  <TeacherIcon />
+                </div>
+
+                <div className="admin-dashboard-quick-content">
+                  <span>
+                    REGISTRATION REVIEW
+                  </span>
+
+                  <h4>
+                    Teacher Approvals
+                  </h4>
+
+                  <p>
+                    {loading
+                      ? "Loading teacher registration requests..."
+                      : pendingTeacherCount === 1
+                        ? "1 teacher registration is waiting for administrator approval."
+                        : `${pendingTeacherCount} teacher registrations are waiting for administrator approval.`}
+                  </p>
+                </div>
+
+                <div className="admin-dashboard-quick-arrow">
+                  <ArrowIcon />
+                </div>
+              </button>
+
               <div className="admin-dashboard-scope-card">
                 <div className="admin-dashboard-scope-heading">
                   <div className="admin-dashboard-scope-icon">
@@ -1102,10 +1247,10 @@ function DashboardPage() {
                 </div>
 
                 <p>
-                  Administrator access
-                  is limited to viewing
-                  registered account
-                  information.
+                  Administrator access includes
+                  account oversight, teacher
+                  approval, and registration
+                  school management.
                 </p>
 
                 <div className="admin-dashboard-scope-list">
@@ -1113,7 +1258,7 @@ function DashboardPage() {
                     <span className="admin-dashboard-check">
                       ✓
                     </span>
-                    View teacher
+                    Review teacher
                     accounts
                   </div>
 
@@ -1131,6 +1276,22 @@ function DashboardPage() {
                     </span>
                     View learner
                     accounts
+                  </div>
+
+                  <div>
+                    <span className="admin-dashboard-check">
+                      ✓
+                    </span>
+                    Approve teacher
+                    registrations
+                  </div>
+
+                  <div>
+                    <span className="admin-dashboard-check">
+                      ✓
+                    </span>
+                    Manage registration
+                    schools
                   </div>
                 </div>
               </div>

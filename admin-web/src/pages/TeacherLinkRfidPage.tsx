@@ -40,6 +40,12 @@ interface Learner {
 
   firstName: string;
   lastName: string;
+  suffix: string;
+  storedFullName: string;
+  status: string;
+  sectionArchiveId:
+    | string
+    | null;
 
   rfidUid:
     | string
@@ -115,13 +121,53 @@ function learnerName(
     return "";
   }
 
-  return [
-    learner.firstName,
-    learner.lastName,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
+  return (
+    learner.storedFullName.trim() ||
+    [
+      learner.firstName,
+      learner.lastName,
+      learner.suffix,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .trim()
+  );
+}
+
+function canonicalRfidUid(
+  value: unknown
+): string | null {
+  const compact =
+    String(
+      value ?? ""
+    )
+      .replace(
+        /[\s:-]/g,
+        ""
+      )
+      .toUpperCase();
+
+  if (
+    !/^[0-9A-F]+$/.test(
+      compact
+    ) ||
+    ![
+      8,
+      14,
+      20,
+    ].includes(
+      compact.length
+    )
+  ) {
+    return null;
+  }
+
+  return (
+    compact
+      .match(/.{2}/g)
+      ?.join(":") ??
+    null
+  );
 }
 
 function TeacherLinkRfidPage() {
@@ -268,6 +314,22 @@ function TeacherLinkRfidPage() {
               lastName:
                 learnerData.lastName ??
                 "",
+
+              suffix:
+                learnerData.suffix ??
+                "",
+
+              storedFullName:
+                learnerData.fullName ??
+                "",
+
+              status:
+                learnerData.status ??
+                "active",
+
+              sectionArchiveId:
+                learnerData.sectionArchiveId ??
+                null,
 
               rfidUid:
                 learnerData.rfidUid ??
@@ -617,6 +679,19 @@ function TeacherLinkRfidPage() {
         return;
       }
 
+      const cardUid =
+        canonicalRfidUid(
+          detectedScan.uid
+        );
+
+      if (!cardUid) {
+        setError(
+          "The scanned RFID UID is invalid. Tap the card again."
+        );
+
+        return;
+      }
+
       try {
         setLinking(
           true
@@ -655,7 +730,7 @@ function TeacherLinkRfidPage() {
           doc(
             db,
             "rfidCards",
-            detectedScan.uid
+            cardUid
           );
 
         await runTransaction(
@@ -699,6 +774,26 @@ function TeacherLinkRfidPage() {
             ) {
               throw new Error(
                 "Learner not found."
+              );
+            }
+
+            const currentLearnerData =
+              currentLearner.data();
+
+            if (
+              String(
+                currentLearnerData.status ??
+                  "active"
+              )
+                .trim()
+                .toLowerCase() !==
+                "active" ||
+              Boolean(
+                currentLearnerData.sectionArchiveId
+              )
+            ) {
+              throw new Error(
+                "Only active, non-archived learners can link an RFID card."
               );
             }
 
@@ -783,8 +878,10 @@ function TeacherLinkRfidPage() {
                 user.uid ||
               scanData.boardId !==
                 selectedBoard.id ||
-              scanData.uid !==
-                detectedScan.uid ||
+              canonicalRfidUid(
+                scanData.uid
+              ) !==
+                cardUid ||
               Number(
                 scanData.readerId
               ) !==
@@ -803,24 +900,31 @@ function TeacherLinkRfidPage() {
 
             if (
               existingCard.exists() &&
-              existingCard.data()
-                .learnerId !==
-                learnerId
+              (
+                existingCard.data()
+                  .learnerId !==
+                  learnerId ||
+                existingCard.data()
+                  .teacherId !==
+                  user.uid
+              )
             ) {
               throw new Error(
-                "This card is already linked."
+                "This RFID card is permanently reserved for another learner."
               );
             }
 
-            const currentLearnerData =
-              currentLearner.data();
-
             const name =
+              String(
+                currentLearnerData.fullName ??
+                  ""
+              ).trim() ||
               [
                 currentLearnerData.firstName ??
                   "",
-
                 currentLearnerData.lastName ??
+                  "",
+                currentLearnerData.suffix ??
                   "",
               ]
                 .filter(
@@ -840,33 +944,48 @@ function TeacherLinkRfidPage() {
              * USED BY ANDROID
              */
 
-            transaction.set(
-              registryReference,
-              {
-                uid:
-                  detectedScan.uid,
+            if (
+              existingCard.exists()
+            ) {
+              transaction.update(
+                registryReference,
+                {
+                  learnerName:
+                    name,
 
-                teacherId:
-                  user.uid,
+                  boardId:
+                    selectedBoard.id,
+                }
+              );
+            } else {
+              transaction.set(
+                registryReference,
+                {
+                  uid:
+                    cardUid,
 
-                learnerId,
+                  teacherId:
+                    user.uid,
 
-                learnerName:
-                  name,
+                  learnerId,
 
-                boardId:
-                  selectedBoard.id,
+                  learnerName:
+                    name,
 
-                linkedAt:
-                  serverTimestamp(),
-              }
-            );
+                  boardId:
+                    selectedBoard.id,
+
+                  linkedAt:
+                    serverTimestamp(),
+                }
+              );
+            }
 
             transaction.update(
               learnerReference,
               {
                 rfidUid:
-                  detectedScan.uid,
+                  cardUid,
 
                 updatedAt:
                   serverTimestamp(),
