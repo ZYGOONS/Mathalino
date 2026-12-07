@@ -16,13 +16,57 @@ service cloud.firestore {
     function hasRole(role) {
       return signedIn()
         && userProfile().data.role == role
-        && (
-          role != 'teacher'
-          || userProfile().data.get(
-            'approvalStatus',
-            'approved'
-          ) == 'approved'
-        );
+        && (role != 'teacher'
+          || (exists(/databases/$(database)/documents/teacherApplications/$(request.auth.uid))
+            && get(/databases/$(database)/documents/teacherApplications/$(request.auth.uid)).data.status == 'approved'));
+    }
+
+    // This raw-role check is only for application submission before teacher approval.
+    function teacherApplicant() {
+      return signedIn() && userProfile().data.role == 'teacher';
+    }
+
+    match /teacherApplications/{teacherId} {
+      function validSubmission() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['teacherId', 'schoolName', 'documentType', 'assetId', 'publicId',
+            'resourceType', 'deliveryType', 'format', 'bytes', 'version', 'cloudName', 'status',
+            'submittedAt', 'submissionNumber', 'reviewedAt', 'reviewedBy', 'rejectionReason'])
+          && d.keys().hasOnly(['teacherId', 'schoolName', 'documentType', 'assetId', 'publicId',
+            'resourceType', 'deliveryType', 'format', 'bytes', 'version', 'cloudName', 'status',
+            'submittedAt', 'submissionNumber', 'reviewedAt', 'reviewedBy', 'rejectionReason'])
+          && d.teacherId == teacherId
+          && d.schoolName is string && d.schoolName.size() > 0 && d.schoolName.size() <= 160
+          && d.documentType in ['teacher_id', 'employment_certificate']
+          && d.assetId is string && d.assetId.size() > 0 && d.assetId.size() <= 100
+          && d.publicId is string && d.publicId.size() > 0 && d.publicId.size() <= 300
+          && d.resourceType == 'image' && d.deliveryType == 'authenticated'
+          && d.format in ['jpg', 'jpeg', 'png', 'pdf']
+          && d.bytes is int && d.bytes > 0 && d.bytes <= 5242880
+          && d.version is int && d.version > 0 && d.cloudName == 'dvbumydsb'
+          && d.status == 'pending' && d.submittedAt == request.time
+          && d.submissionNumber is int && d.submissionNumber > 0
+          && d.reviewedAt == null && d.reviewedBy == null && d.rejectionReason == '';
+      }
+      allow get: if signedIn() && (request.auth.uid == teacherId || hasRole('admin'));
+      allow list: if hasRole('admin');
+      allow create: if teacherApplicant() && request.auth.uid == teacherId
+        && validSubmission() && request.resource.data.submissionNumber == 1;
+      allow update: if teacherApplicant() && request.auth.uid == teacherId
+        && resource.data.status == 'rejected' && validSubmission()
+        && request.resource.data.submissionNumber == resource.data.submissionNumber + 1
+        && request.resource.data.assetId != resource.data.assetId;
+      allow update: if hasRole('admin') && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedAt', 'reviewedBy', 'rejectionReason'])
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.rejectionReason is string
+        && request.resource.data.rejectionReason.size() <= 1000
+        && ((request.resource.data.status == 'approved' && request.resource.data.rejectionReason == '')
+          || (request.resource.data.status == 'rejected' && request.resource.data.rejectionReason.matches('.*[^\\s].*')));
+      allow delete: if false;
     }
 
     function ownsTeacherResource(data) {
@@ -91,51 +135,13 @@ service cloud.firestore {
 
     match /users/{userId} {
 
-      function selfKeepsApprovalFields() {
-        return !request.resource.data
-          .diff(resource.data)
-          .affectedKeys()
-          .hasAny([
-            'approvalStatus',
-            'approvalReviewedAt',
-            'approvalReviewedBy'
-          ]);
-      }
-
-      function validAdminTeacherApproval() {
-        return hasRole('admin')
-          && resource.data.role == 'teacher'
-          && request.resource.data.uid == resource.data.uid
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.approvalStatus in [
-            'approved',
-            'rejected'
-          ]
-          && request.resource.data.approvalReviewedBy == request.auth.uid
-          && request.resource.data.approvalReviewedAt == request.time
-          && request.resource.data
-            .diff(resource.data)
-            .affectedKeys()
-            .hasOnly([
-              'approvalStatus',
-              'approvalReviewedAt',
-              'approvalReviewedBy',
-              'updatedAt'
-            ])
-          && request.resource.data.updatedAt == request.time;
-      }
-
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.uid == userId
         && request.resource.data.role in [
           'teacher',
           'guardian'
-        ]
-        && (
-          request.resource.data.role != 'teacher'
-          || request.resource.data.approvalStatus == 'pending'
-        );
+        ];
 
       allow read: if signedIn()
         && (
@@ -143,14 +149,12 @@ service cloud.firestore {
           || hasRole('admin')
         );
 
-      allow update: if (
-          signedIn()
-          && request.auth.uid == userId
-          && request.resource.data.uid == resource.data.uid
-          && request.resource.data.role == resource.data.role
-          && selfKeepsApprovalFields()
-        )
-        || validAdminTeacherApproval();
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.uid
+          == resource.data.uid
+        && request.resource.data.role
+          == resource.data.role;
 
       allow delete: if signedIn()
         && request.auth.uid == userId;
@@ -270,7 +274,6 @@ service cloud.firestore {
      */
 
     match /learners/{learnerId} {
-
       function validCardBinding() {
         let card = request.resource.data.get(
           'rfidUid',
@@ -291,37 +294,13 @@ service cloud.firestore {
             ).data.teacherId == request.auth.uid
           );
       }
-
-      allow create: if ownsTeacherResource(
-          request.resource.data
-        )
-        && validCardBinding();
-
-      allow read: if ownsTeacherResource(
-          resource.data
-        )
-        || isLinkedGuardian(
-          learnerId
-        )
-        || hasRole(
-          'admin'
-        );
-
-      allow update, delete: if ownsTeacherResource(
-          resource.data
-        )
-        && request.resource.data.teacherId
-          == resource.data.teacherId
-        && (
-          request.resource.data.get(
-            'rfidUid',
-            null
-          ) == resource.data.get(
-            'rfidUid',
-            null
-          )
-          || validCardBinding()
-        );
+      allow create: if ownsTeacherResource(request.resource.data) && validCardBinding();
+      allow read: if ownsTeacherResource(resource.data)
+        || isLinkedGuardian(learnerId)
+        || hasRole('admin');
+      allow update, delete: if ownsTeacherResource(resource.data)
+        && request.resource.data.teacherId == resource.data.teacherId
+        && (request.resource.data.get('rfidUid', null) == resource.data.get('rfidUid', null) || validCardBinding());
     }
 
     /*
@@ -331,53 +310,19 @@ service cloud.firestore {
      */
 
     match /activities/{activityId} {
-
       function validAuthoringCount() {
         return request.resource.data.questionCount is int
-          && request.resource.data.questionCount >= 5
-          && request.resource.data.questionCount <= 100;
+          && request.resource.data.questionCount >= 5 && request.resource.data.questionCount <= 100;
       }
-
-      allow create: if ownsTeacherResource(
-          request.resource.data
-        )
-        && validAuthoringCount();
-
-      allow read: if ownsTeacherResource(
-          resource.data
-        );
-
-      allow update: if ownsTeacherResource(
-          resource.data
-        )
-        && request.resource.data.teacherId
-          == resource.data.teacherId
-        && (
-          !request.resource.data
-            .diff(resource.data)
-            .affectedKeys()
-            .hasAny([
-              'questionCount',
-              'savedQuestions',
-              'topic',
-              'difficulty',
-              'minNumber',
-              'maxNumber'
-            ])
-          || validAuthoringCount()
-        );
-
-      allow delete: if ownsTeacherResource(
-          resource.data
-        )
-        && resource.data.get(
-          'trashed',
-          false
-        ) == true
-        && resource.data.get(
-          'libraryVisible',
-          true
-        ) == true;
+      allow create: if ownsTeacherResource(request.resource.data) && validAuthoringCount();
+      allow read: if ownsTeacherResource(resource.data);
+      allow update: if ownsTeacherResource(resource.data)
+        && request.resource.data.teacherId == resource.data.teacherId
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['questionCount', 'savedQuestions', 'topic', 'difficulty', 'minNumber', 'maxNumber'])
+          || validAuthoringCount());
+      allow delete: if ownsTeacherResource(resource.data)
+        && resource.data.get('trashed', false) == true
+        && resource.data.get('libraryVisible', true) == true;
     }
 
     /*
@@ -833,8 +778,8 @@ service cloud.firestore {
         && (
           resource.data.guardianId
             == request.auth.uid
-          || resource.data.teacherId
-            == request.auth.uid
+          || (hasRole('teacher') && resource.data.teacherId
+            == request.auth.uid)
         );
 
       allow update:
@@ -859,8 +804,8 @@ service cloud.firestore {
         && (
           resource.data.guardianId
             == request.auth.uid
-          || resource.data.teacherId
-            == request.auth.uid
+          || (hasRole('teacher') && resource.data.teacherId
+            == request.auth.uid)
         );
     }
 
@@ -930,14 +875,14 @@ service cloud.firestore {
       )
       && (
         resource.data.guardianId == request.auth.uid
-        || resource.data.teacherId == request.auth.uid
+        || (hasRole('teacher') && resource.data.teacherId == request.auth.uid)
       )
     );
 
   allow list: if signedIn()
     && (
       resource.data.guardianId == request.auth.uid
-      || resource.data.teacherId == request.auth.uid
+      || (hasRole('teacher') && resource.data.teacherId == request.auth.uid)
     );
 
   allow update: if hasRole('teacher')

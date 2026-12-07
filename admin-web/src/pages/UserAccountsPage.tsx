@@ -245,6 +245,17 @@ function renderStatus(
     );
   }
 
+  if (
+    normalizedStatus ===
+    "not submitted"
+  ) {
+    return (
+      <span className="account-status account-status-inactive">
+        No application
+      </span>
+    );
+  }
+
   return (
     <span className="account-muted">
       —
@@ -339,25 +350,52 @@ function UserAccountsPage() {
 
             let snapshot;
 
+            const teacherApplicationStatuses =
+              new Map<string, string>();
+
             if (
               activeTab ===
               "Teachers"
             ) {
-              snapshot =
-                await getDocs(
-                  query(
+              const [
+                teacherSnapshot,
+                applicationSnapshot,
+              ] =
+                await Promise.all([
+                  getDocs(
+                    query(
+                      collection(
+                        db,
+                        "users"
+                      ),
+                      where(
+                        "role",
+                        "==",
+                        "teacher"
+                      )
+                    )
+                  ),
+                  getDocs(
                     collection(
                       db,
-                      "users"
-                    ),
-
-                    where(
-                      "role",
-                      "==",
-                      "teacher"
+                      "teacherApplications"
                     )
-                  )
-                );
+                  ),
+                ]);
+
+              snapshot =
+                teacherSnapshot;
+
+              applicationSnapshot.docs.forEach(
+                (applicationDocument) => {
+                  teacherApplicationStatuses.set(
+                    applicationDocument.id,
+                    normalizeStatus(
+                      applicationDocument.data().status
+                    )
+                  );
+                }
+              );
             } else if (
               activeTab ===
               "Guardians"
@@ -430,8 +468,10 @@ function UserAccountsPage() {
                     status:
                       activeTab ===
                       "Teachers"
-                        ? data.approvalStatus ??
-                          "approved"
+                        ? teacherApplicationStatuses.get(
+                            document.id
+                          ) ||
+                          "not submitted"
                         : data.status ??
                           data.accountStatus ??
                           "—",
@@ -820,7 +860,7 @@ function UserAccountsPage() {
             </th>
 
             <th>
-              Approval Status
+              Application Status
             </th>
 
             <th>

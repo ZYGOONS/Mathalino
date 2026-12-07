@@ -32,6 +32,17 @@ import {
   db,
 } from "../firebase/firebase";
 
+import {
+  TEACHER_DOCUMENT_TYPES,
+  TEACHER_PROOF_MAX_BYTES,
+  createInitialTeacherApplication,
+  getTeacherApplication,
+  uploadTeacherProof,
+  validateTeacherProofFile,
+  type TeacherDocumentType,
+  type TeacherProofAsset,
+} from "../services/teacherVerification";
+
 import mathalinoLogo from "../assets/mathalino-logo.png";
 
 import "./LoginPage.css";
@@ -454,6 +465,35 @@ function LoginPage() {
     setRegistrationSuccess,
   ] = useState("");
 
+  const [
+    registrationDocumentType,
+    setRegistrationDocumentType,
+  ] = useState<TeacherDocumentType>(
+    "Teacher ID"
+  );
+
+  const [
+    registrationProofFile,
+    setRegistrationProofFile,
+  ] = useState<File | null>(null);
+
+  const [
+    registrationProfileLocked,
+    setRegistrationProfileLocked,
+  ] = useState(false);
+
+  const [
+    registrationUploadedAsset,
+    setRegistrationUploadedAsset,
+  ] = useState<TeacherProofAsset | null>(
+    null
+  );
+
+  const [
+    registrationPrivacyOpen,
+    setRegistrationPrivacyOpen,
+  ] = useState(false);
+
   useEffect(() => {
     if (
       !registrationOpen
@@ -646,51 +686,27 @@ function LoginPage() {
           role ===
           "teacher"
         ) {
-          const approvalStatus =
-            String(
-              data.approvalStatus ??
-                ""
-            )
-              .trim()
-              .toLowerCase();
-
-          /*
-           * Teachers created before the approval
-           * workflow have no approvalStatus and
-           * remain usable as legacy-approved users.
-           */
-          if (
-            approvalStatus ===
-            "pending"
-          ) {
-            await signOut(
-              auth
+          const application =
+            await getTeacherApplication(
+              credential.user.uid
             );
-
-            setError(
-              "Your teacher registration is pending administrator approval."
-            );
-
-            return;
-          }
 
           if (
-            approvalStatus ===
-            "rejected"
+            application?.status ===
+            "approved"
           ) {
-            await signOut(
-              auth
-            );
-
-            setError(
-              "Your teacher registration was not approved. Contact the Mathalino administrator."
+            navigate(
+              "/teacher-dashboard",
+              {
+                replace: true,
+              }
             );
 
             return;
           }
 
           navigate(
-            "/teacher-dashboard",
+            "/teacher-verification",
             {
               replace: true,
             }
@@ -894,6 +910,26 @@ function LoginPage() {
         ""
       );
 
+      setRegistrationProfileLocked(
+        false
+      );
+
+      setRegistrationUploadedAsset(
+        null
+      );
+
+      setRegistrationProofFile(
+        null
+      );
+
+      setRegistrationDocumentType(
+        "Teacher ID"
+      );
+
+      setRegistrationPrivacyOpen(
+        false
+      );
+
       setRegistrationOpen(
         true
       );
@@ -916,6 +952,30 @@ function LoginPage() {
       );
 
       setRegistrationSuccess(
+        ""
+      );
+
+      setRegistrationProfileLocked(
+        false
+      );
+
+      setRegistrationUploadedAsset(
+        null
+      );
+
+      setRegistrationProofFile(
+        null
+      );
+
+      setRegistrationPrivacyOpen(
+        false
+      );
+
+      setRegistrationPassword(
+        ""
+      );
+
+      setRegistrationConfirmPassword(
         ""
       );
     };
@@ -982,7 +1042,6 @@ function LoginPage() {
         setRegistrationError(
           "Select a title."
         );
-
         return;
       }
 
@@ -990,7 +1049,6 @@ function LoginPage() {
         setRegistrationError(
           "Enter your first name."
         );
-
         return;
       }
 
@@ -998,7 +1056,6 @@ function LoginPage() {
         setRegistrationError(
           "Enter your last name."
         );
-
         return;
       }
 
@@ -1010,7 +1067,6 @@ function LoginPage() {
         setRegistrationError(
           "Suffix must be 20 characters or less and cannot contain control characters."
         );
-
         return;
       }
 
@@ -1023,7 +1079,6 @@ function LoginPage() {
         setRegistrationError(
           "Enter a valid email address."
         );
-
         return;
       }
 
@@ -1034,7 +1089,6 @@ function LoginPage() {
         setRegistrationError(
           "Select an active school or organization."
         );
-
         return;
       }
 
@@ -1044,7 +1098,6 @@ function LoginPage() {
         setRegistrationError(
           "Password must contain at least 8 characters."
         );
-
         return;
       }
 
@@ -1056,7 +1109,6 @@ function LoginPage() {
         setRegistrationError(
           "Password must contain at least one letter."
         );
-
         return;
       }
 
@@ -1068,7 +1120,6 @@ function LoginPage() {
         setRegistrationError(
           "Password must contain at least one number."
         );
-
         return;
       }
 
@@ -1079,8 +1130,34 @@ function LoginPage() {
         setRegistrationError(
           "Passwords do not match."
         );
-
         return;
+      }
+
+      if (
+        !registrationUploadedAsset &&
+        !registrationProofFile
+      ) {
+        setRegistrationError(
+          "Choose your proof of teaching document."
+        );
+        return;
+      }
+
+      if (
+        registrationProofFile &&
+        !registrationUploadedAsset
+      ) {
+        const proofValidationError =
+          await validateTeacherProofFile(
+            registrationProofFile
+          );
+
+        if (proofValidationError) {
+          setRegistrationError(
+            proofValidationError
+          );
+          return;
+        }
       }
 
       const fullName =
@@ -1102,14 +1179,37 @@ function LoginPage() {
           true
         );
 
-        const credential =
-          await authenticateRegistration(
-            normalizedEmail,
-            newPassword
-          );
+        let user =
+          auth.currentUser;
 
-        const user =
-          credential.user;
+        if (
+          !registrationProfileLocked ||
+          !user ||
+          String(user.email ?? "")
+            .trim()
+            .toLowerCase() !==
+            normalizedEmail
+        ) {
+          const credential =
+            await authenticateRegistration(
+              normalizedEmail,
+              newPassword
+            );
+
+          user = credential.user;
+        }
+
+        if (
+          !user ||
+          String(user.email ?? "")
+            .trim()
+            .toLowerCase() !==
+            normalizedEmail
+        ) {
+          throw new Error(
+            "AUTHENTICATED_USER_MISMATCH"
+          );
+        }
 
         const userReference =
           doc(
@@ -1118,90 +1218,171 @@ function LoginPage() {
             user.uid
           );
 
-        try {
+        const applicationReference =
+          doc(
+            db,
+            "teacherApplications",
+            user.uid
+          );
+
+        const registrationState =
           await runTransaction(
             db,
             async (
               transaction
             ) => {
-              const existing =
+              const existingProfile =
                 await transaction.get(
                   userReference
                 );
 
+              const existingApplication =
+                await transaction.get(
+                  applicationReference
+                );
+
+              let savedSchool =
+                school;
+
               if (
-                existing.exists()
+                existingProfile.exists()
               ) {
-                throw new Error(
-                  "PROFILE_ALREADY_EXISTS"
+                const profileData =
+                  existingProfile.data();
+
+                const role =
+                  String(
+                    profileData.role ??
+                      ""
+                  )
+                    .trim()
+                    .toLowerCase();
+
+                if (
+                  role !==
+                  "teacher"
+                ) {
+                  throw new Error(
+                    "PROFILE_ROLE_MISMATCH"
+                  );
+                }
+
+                savedSchool =
+                  String(
+                    profileData.school ??
+                      ""
+                  ).trim();
+
+                if (!savedSchool) {
+                  throw new Error(
+                    "PROFILE_SCHOOL_MISSING"
+                  );
+                }
+              } else {
+                transaction.set(
+                  userReference,
+                  {
+                    uid:
+                      user.uid,
+                    title,
+                    firstName,
+                    middleInitial,
+                    lastName,
+                    suffix,
+                    fullName,
+                    displayName,
+                    email:
+                      normalizedEmail,
+                    role:
+                      "teacher",
+                    school,
+                    schoolId:
+                      selectedSchool.id,
+                    createdAt:
+                      serverTimestamp(),
+                  }
                 );
               }
 
-              transaction.set(
-                userReference,
-                {
-                  uid:
-                    user.uid,
+              const applicationStatus =
+                existingApplication.exists()
+                  ? String(
+                      existingApplication
+                        .data()
+                        .status ??
+                        ""
+                    )
+                      .trim()
+                      .toLowerCase()
+                  : "";
 
-                  title,
-
-                  firstName,
-
-                  middleInitial,
-
-                  lastName,
-
-                  suffix,
-
-                  fullName,
-
-                  displayName,
-
-                  email:
-                    normalizedEmail,
-
-                  role:
-                    "teacher",
-
-                  school,
-
-                  schoolId:
-                    selectedSchool.id,
-
-                  approvalStatus:
-                    "pending",
-
-                  createdAt:
-                    serverTimestamp(),
-                }
-              );
+              return {
+                savedSchool,
+                applicationStatus,
+              };
             }
           );
-        } catch (
-          profileError
+
+        setRegistrationProfileLocked(
+          true
+        );
+
+        if (
+          registrationState.applicationStatus
         ) {
-          if (
-            getErrorMessage(
-              profileError
-            ) ===
-            "PROFILE_ALREADY_EXISTS"
-          ) {
-            await signOut(
-              auth
-            );
+          setRegistrationOpen(
+            false
+          );
 
-            setRegistrationError(
-              "This account already has a teacher profile. Please sign in or use Forgot Password."
-            );
-
-            return;
-          }
-
-          throw profileError;
+          navigate(
+            "/teacher-verification",
+            {
+              replace: true,
+            }
+          );
+          return;
         }
 
-        await signOut(
-          auth
+        let asset =
+          registrationUploadedAsset;
+
+        if (!asset) {
+          if (!registrationProofFile) {
+            throw new Error(
+              "Choose your proof of teaching document."
+            );
+          }
+
+          asset =
+            await uploadTeacherProof(
+              registrationProofFile
+            );
+
+          setRegistrationUploadedAsset(
+            asset
+          );
+        }
+
+        try {
+          await createInitialTeacherApplication(
+            user.uid,
+            registrationState.savedSchool,
+            registrationDocumentType,
+            asset
+          );
+        } catch (applicationError) {
+          if (
+            getErrorMessage(
+              applicationError
+            ) !==
+            "APPLICATION_ALREADY_EXISTS"
+          ) {
+            throw applicationError;
+          }
+        }
+
+        setRegistrationOpen(
+          false
         );
 
         setEmail(
@@ -1210,8 +1391,11 @@ function LoginPage() {
 
         setPassword("");
 
-        setRegistrationSuccess(
-          "Teacher registration submitted successfully. An administrator must approve your account before you can sign in."
+        navigate(
+          "/teacher-verification",
+          {
+            replace: true,
+          }
         );
       } catch (
         registrationRequestError
@@ -1221,13 +1405,10 @@ function LoginPage() {
           registrationRequestError
         );
 
-        try {
-          await signOut(
-            auth
+        const message =
+          getErrorMessage(
+            registrationRequestError
           );
-        } catch {
-          // Cleanup only.
-        }
 
         const code =
           getFirebaseErrorCode(
@@ -1235,6 +1416,27 @@ function LoginPage() {
           );
 
         if (
+          message ===
+          "AUTHENTICATED_USER_MISMATCH"
+        ) {
+          setRegistrationError(
+            "The signed-in account changed during registration. Sign out and try again."
+          );
+        } else if (
+          message ===
+          "PROFILE_ROLE_MISMATCH"
+        ) {
+          setRegistrationError(
+            "This account already belongs to a different Mathalino role."
+          );
+        } else if (
+          message ===
+          "PROFILE_SCHOOL_MISSING"
+        ) {
+          setRegistrationError(
+            "Your existing teacher profile has no saved school. Contact the administrator."
+          );
+        } else if (
           code ===
           "auth/invalid-email"
         ) {
@@ -1273,7 +1475,8 @@ function LoginPage() {
           );
         } else {
           setRegistrationError(
-            "Account creation failed. Please try again."
+            message ||
+              "Registration submission failed. Please try again."
           );
         }
       } finally {
@@ -1869,7 +2072,8 @@ function LoginPage() {
                               registrationTitle
                             }
                             disabled={
-                              registrationLoading
+                              registrationLoading ||
+                                registrationProfileLocked
                             }
                             onChange={(
                               event
@@ -1923,7 +2127,8 @@ function LoginPage() {
                                 registrationFirstName
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -1966,7 +2171,8 @@ function LoginPage() {
                                 registrationMiddleInitial
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -2009,7 +2215,8 @@ function LoginPage() {
                                 registrationLastName
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -2052,7 +2259,8 @@ function LoginPage() {
                                 registrationSuffix
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -2118,7 +2326,8 @@ function LoginPage() {
                                 registrationEmail
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -2152,6 +2361,7 @@ function LoginPage() {
                             }
                             disabled={
                               registrationLoading ||
+                                registrationProfileLocked ||
                               registrationSchoolsLoading
                             }
                             onChange={(
@@ -2215,7 +2425,8 @@ function LoginPage() {
                                 registrationPassword
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -2241,7 +2452,8 @@ function LoginPage() {
                                   : "Show password"
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onClick={() =>
                                 setRegistrationShowPassword(
@@ -2289,7 +2501,8 @@ function LoginPage() {
                                 registrationConfirmPassword
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onChange={(
                                 event
@@ -2315,7 +2528,8 @@ function LoginPage() {
                                   : "Show confirmation password"
                               }
                               disabled={
-                                registrationLoading
+                                registrationLoading ||
+                                registrationProfileLocked
                               }
                               onClick={() =>
                                 setRegistrationShowConfirm(
@@ -2342,6 +2556,127 @@ function LoginPage() {
                     </section>
 
                   </div>
+
+                  <section className="teacher-register-section teacher-register-proof-section">
+
+                    <div className="teacher-register-section-heading">
+                      <span>
+                        PROOF OF TEACHING
+                      </span>
+
+                      <h3>
+                        Verification Document
+                      </h3>
+
+                      <p>
+                        Upload a document showing your name, school and teaching role.
+                      </p>
+                    </div>
+
+                    <div className="teacher-register-field-grid">
+                      <div className="teacher-register-field">
+                        <label htmlFor="registration-document-type">
+                          Document Type
+                        </label>
+
+                        <select
+                          id="registration-document-type"
+                          value={
+                            registrationDocumentType
+                          }
+                          disabled={
+                            registrationLoading
+                          }
+                          onChange={(event) => {
+                            setRegistrationDocumentType(
+                              event.target.value as TeacherDocumentType
+                            );
+                            setRegistrationError(
+                              ""
+                            );
+                          }}
+                        >
+                          {TEACHER_DOCUMENT_TYPES.map(
+                            (type) => (
+                              <option
+                                key={type}
+                                value={type}
+                              >
+                                {type}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="teacher-register-field">
+                        <label htmlFor="registration-proof-file">
+                          Choose Document
+                        </label>
+
+                        <input
+                          id="registration-proof-file"
+                          className="teacher-register-file-input"
+                          type="file"
+                          accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                          disabled={
+                            registrationLoading
+                          }
+                          onChange={(event) => {
+                            setRegistrationProofFile(
+                              event.target.files?.[0] ??
+                                null
+                            );
+                            setRegistrationUploadedAsset(
+                              null
+                            );
+                            setRegistrationError(
+                              ""
+                            );
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="teacher-register-proof-meta">
+                      <span>
+                        JPG, JPEG, PNG or PDF · Maximum {(TEACHER_PROOF_MAX_BYTES / 1024 / 1024).toFixed(0)} MB
+                      </span>
+
+                      <button
+                        type="button"
+                        className="teacher-register-privacy-link"
+                        disabled={
+                          registrationLoading
+                        }
+                        onClick={() =>
+                          setRegistrationPrivacyOpen(
+                            true
+                          )
+                        }
+                      >
+                        Document privacy
+                      </button>
+                    </div>
+
+                    {registrationProofFile && (
+                      <div className="teacher-register-proof-file">
+                        <strong>
+                          {registrationProofFile.name}
+                        </strong>
+                        <span>
+                          {(registrationProofFile.size / 1024 / 1024).toFixed(2)} MB
+                        </span>
+                      </div>
+                    )}
+
+                    {registrationProfileLocked && (
+                      <div className="teacher-register-proof-retry">
+                        Your teacher profile is already saved. Retrying will submit the proof only and will not create another account.
+                      </div>
+                    )}
+
+                  </section>
 
                   {registrationError && (
                     <div
@@ -2375,8 +2710,10 @@ function LoginPage() {
                       }
                     >
                       {registrationLoading
-                        ? "Creating Account..."
-                        : "Create Account"}
+                        ? "Submitting Registration..."
+                        : registrationProfileLocked
+                          ? "Retry Submission"
+                          : "Submit Registration"}
                     </button>
 
                   </div>
@@ -2413,6 +2750,54 @@ function LoginPage() {
 
           </div>
 
+        </div>
+      )}
+
+      {registrationPrivacyOpen && (
+        <div
+          className="teacher-register-privacy-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (
+              event.target ===
+              event.currentTarget
+            ) {
+              setRegistrationPrivacyOpen(
+                false
+              );
+            }
+          }}
+        >
+          <section
+            className="teacher-register-privacy-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-register-privacy-title"
+          >
+            <h3 id="teacher-register-privacy-title">
+              Document privacy
+            </h3>
+
+            <p>
+              Your proof is stored in Mathalino's protected Cloudinary storage for authorized administrator review. Upload only your own proof and avoid unrelated personal details when possible.
+            </p>
+
+            <p>
+              Contact the Mathalino administrator if you need to request deletion of a submitted document.
+            </p>
+
+            <button
+              type="button"
+              className="teacher-register-submit"
+              onClick={() =>
+                setRegistrationPrivacyOpen(
+                  false
+                )
+              }
+            >
+              Close
+            </button>
+          </section>
         </div>
       )}
     </>

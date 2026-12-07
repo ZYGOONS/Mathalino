@@ -29,6 +29,7 @@ interface ProtectedRouteProps {
 type AccessStatus =
   | "checking"
   | "allowed"
+  | "verification"
   | "denied";
 
 function ProtectedRoute({
@@ -72,29 +73,48 @@ function ProtectedRoute({
           userSnapshot.data();
 
         const userRole =
-          userData.role;
+          String(userData.role ?? "")
+            .trim()
+            .toLowerCase();
 
-        console.log(
-          "Authenticated UID:",
-          user.uid
-        );
-
-        console.log(
-          "Firestore role:",
-          userRole
-        );
-
-        console.log(
-          "Required role:",
-          allowedRole
-        );
-
-        if (userRole === allowedRole) {
-          setAccessStatus("allowed");
+        if (userRole !== allowedRole) {
+          setAccessStatus("denied");
           return;
         }
 
-        setAccessStatus("denied");
+        if (allowedRole === "teacher") {
+          const applicationSnapshot =
+            await getDoc(
+              doc(
+                db,
+                "teacherApplications",
+                user.uid
+              )
+            );
+
+          if (!active) {
+            return;
+          }
+
+          const status =
+            applicationSnapshot.exists()
+              ? String(
+                  applicationSnapshot.data().status ??
+                    ""
+                )
+                  .trim()
+                  .toLowerCase()
+              : "";
+
+          if (status !== "approved") {
+            setAccessStatus(
+              "verification"
+            );
+            return;
+          }
+        }
+
+        setAccessStatus("allowed");
       } catch (error) {
         console.error(
           "Protected route error:",
@@ -145,6 +165,15 @@ function ProtectedRoute({
       >
         Checking account access...
       </div>
+    );
+  }
+
+  if (accessStatus === "verification") {
+    return (
+      <Navigate
+        to="/teacher-verification"
+        replace
+      />
     );
   }
 

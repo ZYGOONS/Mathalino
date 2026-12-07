@@ -5,6 +5,7 @@ import {
 } from "react-router";
 
 import LoginPage from "./pages/LoginPage";
+import TeacherVerificationPage from "./pages/TeacherVerificationPage";
 
 import DashboardPage from "./pages/DashboardPage";
 import UserAccountsPage from "./pages/UserAccountsPage";
@@ -55,6 +56,13 @@ function App() {
         path="/"
         element={
           <LoginPage />
+        }
+      />
+
+      <Route
+        path="/teacher-verification"
+        element={
+          <TeacherVerificationPage />
         }
       />
 

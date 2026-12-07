@@ -516,6 +516,16 @@ function DashboardPage() {
   ] = useState(false);
 
   const [
+    applicationsLoaded,
+    setApplicationsLoaded,
+  ] = useState(false);
+
+  const [
+    pendingTeacherCount,
+    setPendingTeacherCount,
+  ] = useState(0);
+
+  const [
     error,
     setError,
   ] = useState("");
@@ -543,6 +553,10 @@ function DashboardPage() {
       | (() => void)
       | null = null;
 
+    let unsubscribeApplications:
+      | (() => void)
+      | null = null;
+
     const unsubscribeAuth =
       onAuthStateChanged(
         auth,
@@ -560,6 +574,11 @@ function DashboardPage() {
           if (unsubscribeLearners) {
             unsubscribeLearners();
             unsubscribeLearners = null;
+          }
+
+          if (unsubscribeApplications) {
+            unsubscribeApplications();
+            unsubscribeApplications = null;
           }
 
           if (!user) {
@@ -645,15 +664,9 @@ function DashboardPage() {
                     role:
                       role as AccountRole,
                     status:
-                      role ===
-                      "teacher"
-                        ? normalizeStatus(
-                            data.approvalStatus ??
-                              "approved"
-                          )
-                        : normalizeStatus(
-                            data.status
-                          ),
+                      normalizeStatus(
+                        data.status
+                      ),
                     createdAt:
                       data.createdAt ??
                       null,
@@ -678,6 +691,45 @@ function DashboardPage() {
               );
             }
           );
+
+          unsubscribeApplications =
+            onSnapshot(
+              collection(
+                db,
+                "teacherApplications"
+              ),
+              (snapshot) => {
+                const pendingCount =
+                  snapshot.docs.filter(
+                    (document) =>
+                      normalizeStatus(
+                        document.data().status
+                      ) ===
+                      "pending"
+                  ).length;
+
+                setPendingTeacherCount(
+                  pendingCount
+                );
+                setApplicationsLoaded(
+                  true
+                );
+              },
+              (snapshotError) => {
+                console.error(
+                  "Unable to load teacher applications:",
+                  snapshotError
+                );
+
+                setApplicationsLoaded(
+                  true
+                );
+
+                setError(
+                  "Some teacher application information could not be loaded."
+                );
+              }
+            );
 
           unsubscribeLearners =
             onSnapshot(
@@ -752,6 +804,10 @@ function DashboardPage() {
       if (unsubscribeLearners) {
         unsubscribeLearners();
       }
+
+      if (unsubscribeApplications) {
+        unsubscribeApplications();
+      }
     };
   }, [navigate]);
 
@@ -773,16 +829,6 @@ function DashboardPage() {
     [userAccounts]
   );
 
-  const pendingTeacherCount = useMemo(
-    () =>
-      userAccounts.filter(
-        (account) =>
-          account.role === "teacher" &&
-          normalizeStatus(account.status) ===
-            "pending"
-      ).length,
-    [userAccounts]
-  );
 
   const learnerCount =
     learnerAccounts.length;
@@ -818,7 +864,9 @@ function DashboardPage() {
   );
 
   const loading =
-    !usersLoaded || !learnersLoaded;
+    !usersLoaded ||
+    !learnersLoaded ||
+    !applicationsLoaded;
 
   const handleLogout =
     async () => {

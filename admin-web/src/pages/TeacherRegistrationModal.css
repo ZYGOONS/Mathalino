@@ -804,3 +804,123 @@
     width: 100%;
   }
 }
+/* =========================
+   PROOF OF TEACHING
+   ========================= */
+
+.teacher-register-proof-section {
+  margin-top: 18px;
+}
+
+.teacher-register-file-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid #bdcfcb;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #284c56;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.teacher-register-proof-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  color: #61777f;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.teacher-register-privacy-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #007d72;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.teacher-register-privacy-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.teacher-register-proof-file,
+.teacher-register-proof-retry {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.teacher-register-proof-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #b9ded1;
+  background: #eff9f5;
+  color: #19664d;
+}
+
+.teacher-register-proof-file strong {
+  overflow-wrap: anywhere;
+}
+
+.teacher-register-proof-retry {
+  border: 1px solid #d6e2df;
+  background: #f5f9f8;
+  color: #53666b;
+}
+
+.teacher-register-privacy-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(8, 33, 41, 0.5);
+}
+
+.teacher-register-privacy-modal {
+  width: min(500px, 100%);
+  padding: 26px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 24px 70px rgba(8, 33, 41, 0.24);
+  color: #153844;
+}
+
+.teacher-register-privacy-modal h3 {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
+.teacher-register-privacy-modal p {
+  margin: 0 0 12px;
+  color: #61777f;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.teacher-register-privacy-modal .teacher-register-submit {
+  margin-top: 6px;
+}
+
+@media (max-width: 600px) {
+  .teacher-register-proof-meta,
+  .teacher-register-proof-file {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

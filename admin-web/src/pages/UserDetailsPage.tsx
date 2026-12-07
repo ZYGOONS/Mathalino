@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useState,
+} from "react";
+
 import {
   useNavigate,
   useParams,
@@ -7,8 +11,8 @@ import {
 import {
   doc,
   getDoc,
+  runTransaction,
   serverTimestamp,
-  updateDoc,
   type DocumentData,
   type Timestamp,
 } from "firebase/firestore";
@@ -18,22 +22,22 @@ import {
   db,
 } from "../firebase/firebase";
 
+import {
+  getTeacherApplication,
+  type TeacherApplication,
+} from "../services/teacherVerification";
+
 import "./UserDetailsPage.css";
 
 interface UserDetails {
   id: string;
   name: string;
   role: string;
-
   emailOrUsername: string;
   school: string;
   status: string;
-  approvalStatus: string;
-  approvalReviewedAt: unknown;
-
   title: string;
   teacherId: string;
-
   createdAt: unknown;
   lastLogin: unknown;
 }
@@ -61,7 +65,9 @@ function getDisplayName(
   return name || "Unnamed User";
 }
 
-function formatRole(role: string): string {
+function formatRole(
+  role: string
+): string {
   if (!role) {
     return "—";
   }
@@ -83,30 +89,44 @@ function formatTimestamp(
     return value;
   }
 
-  const timestamp = value as Timestamp;
+  const timestamp =
+    value as Timestamp;
 
   if (
-    typeof timestamp?.toDate === "function"
+    typeof timestamp?.toDate ===
+    "function"
   ) {
     return timestamp
       .toDate()
-      .toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "long",
-        day: "2-digit",
-      });
+      .toLocaleDateString(
+        "en-US",
+        {
+          year: "numeric",
+          month: "long",
+          day: "2-digit",
+        }
+      );
   }
 
   return "—";
 }
 
 function UserDetailsPage() {
-  const navigate = useNavigate();
+  const navigate =
+    useNavigate();
 
-  const { userId } = useParams();
+  const { userId } =
+    useParams();
 
   const [user, setUser] =
-    useState<UserDetails | null>(null);
+    useState<UserDetails | null>(
+      null
+    );
+
+  const [application, setApplication] =
+    useState<TeacherApplication | null>(
+      null
+    );
 
   const [loading, setLoading] =
     useState(true);
@@ -120,15 +140,16 @@ function UserDetailsPage() {
   const [approvalMessage, setApprovalMessage] =
     useState("");
 
-  useEffect(() => {
-    const loadUserDetails = async () => {
+  const [rejectionReason, setRejectionReason] =
+    useState("");
+
+  const loadUserDetails =
+    async () => {
       if (!userId) {
         setError(
           "User ID was not provided."
         );
-
         setLoading(false);
-
         return;
       }
 
@@ -136,86 +157,87 @@ function UserDetailsPage() {
         setLoading(true);
         setError("");
 
-        /*
-         * Check users collection first.
-         * Teachers, guardians and administrators
-         * are stored here.
-         */
-        const userReference = doc(
-          db,
-          "users",
-          userId
-        );
+        const userReference =
+          doc(
+            db,
+            "users",
+            userId
+          );
 
         const userSnapshot =
-          await getDoc(userReference);
+          await getDoc(
+            userReference
+          );
 
         if (userSnapshot.exists()) {
           const data =
             userSnapshot.data();
 
-          setUser({
-            id: userSnapshot.id,
+          const role =
+            String(
+              data.role ??
+                "user"
+            )
+              .trim()
+              .toLowerCase();
 
+          setUser({
+            id:
+              userSnapshot.id,
             name:
               getDisplayName(data),
-
-            role:
-              data.role ??
-              "user",
-
+            role,
             emailOrUsername:
               data.email ??
               data.username ??
               "",
-
             school:
               data.school ??
               "",
-
             status:
               data.status ??
               data.accountStatus ??
               "",
-
-            approvalStatus:
-              data.role ===
-              "teacher"
-                ? data.approvalStatus ??
-                  "approved"
-                : "",
-
-            approvalReviewedAt:
-              data.approvalReviewedAt ??
-              null,
-
             title:
               data.title ??
               "",
-
             teacherId:
               data.teacherId ??
               "",
-
             createdAt:
               data.createdAt,
-
             lastLogin:
               data.lastLogin,
           });
 
+          if (role === "teacher") {
+            const teacherApplication =
+              await getTeacherApplication(
+                userSnapshot.id
+              );
+
+            setApplication(
+              teacherApplication
+            );
+
+            setRejectionReason(
+              teacherApplication?.rejectionReason ??
+                ""
+            );
+          } else {
+            setApplication(null);
+            setRejectionReason("");
+          }
+
           return;
         }
 
-        /*
-         * If not found in users,
-         * check learners collection.
-         */
-        const learnerReference = doc(
-          db,
-          "learners",
-          userId
-        );
+        const learnerReference =
+          doc(
+            db,
+            "learners",
+            userId
+          );
 
         const learnerSnapshot =
           await getDoc(
@@ -229,57 +251,44 @@ function UserDetailsPage() {
           setUser({
             id:
               learnerSnapshot.id,
-
             name:
               getDisplayName(data),
-
             role:
               "learner",
-
             emailOrUsername:
               data.email ??
               data.username ??
               "",
-
             school:
               data.school ??
               "",
-
             status:
               data.status ??
               data.accountStatus ??
               "",
-
-            approvalStatus:
-              "",
-
-            approvalReviewedAt:
-              null,
-
             title:
               "",
-
             teacherId:
               data.teacherId ??
               "",
-
             createdAt:
               data.createdAt,
-
             lastLogin:
               data.lastLogin,
           });
 
+          setApplication(null);
+          setRejectionReason("");
           return;
         }
 
         setError(
           "User account could not be found."
         );
-      } catch (error: unknown) {
+      } catch (loadError) {
         console.error(
           "Error loading user details:",
-          error
+          loadError
         );
 
         setError(
@@ -290,18 +299,38 @@ function UserDetailsPage() {
       }
     };
 
-    loadUserDetails();
+  useEffect(() => {
+    void loadUserDetails();
   }, [userId]);
 
   const handleApproval =
     async (
-      nextStatus: "approved" | "rejected"
+      nextStatus:
+        | "approved"
+        | "rejected"
     ) => {
       if (
         !user ||
         user.role !== "teacher" ||
+        !application ||
         !auth.currentUser
       ) {
+        return;
+      }
+
+      const reviewerId =
+        auth.currentUser.uid;
+
+      const reason =
+        rejectionReason.trim();
+
+      if (
+        nextStatus === "rejected" &&
+        !reason
+      ) {
+        setApprovalMessage(
+          "Enter a rejection reason before rejecting the application."
+        );
         return;
       }
 
@@ -310,51 +339,103 @@ function UserDetailsPage() {
         setApprovalMessage("");
         setError("");
 
-        await updateDoc(
+        const applicationReference =
           doc(
             db,
-            "users",
+            "teacherApplications",
             user.id
-          ),
-          {
-            approvalStatus:
-              nextStatus,
-            approvalReviewedAt:
-              serverTimestamp(),
-            approvalReviewedBy:
-              auth.currentUser.uid,
-            updatedAt:
-              serverTimestamp(),
-          }
-        );
+          );
 
-        setUser(
-          (current) =>
-            current
-              ? {
-                  ...current,
-                  approvalStatus:
-                    nextStatus,
-                  approvalReviewedAt:
-                    new Date().toISOString(),
-                }
-              : current
+        await runTransaction(
+          db,
+          async (transaction) => {
+            const latest =
+              await transaction.get(
+                applicationReference
+              );
+
+            if (!latest.exists()) {
+              throw new Error(
+                "APPLICATION_NOT_FOUND"
+              );
+            }
+
+            const latestData =
+              latest.data();
+
+            const latestStatus =
+              String(
+                latestData.status ??
+                  ""
+              )
+                .trim()
+                .toLowerCase();
+
+            const latestSubmissionNumber =
+              Number(
+                latestData.submissionNumber ??
+                  0
+              );
+
+            if (
+              latestStatus !== "pending" ||
+              latestSubmissionNumber !==
+                application.submissionNumber
+            ) {
+              throw new Error(
+                "STALE_APPLICATION"
+              );
+            }
+
+            transaction.update(
+              applicationReference,
+              {
+                status:
+                  nextStatus,
+                reviewedAt:
+                  serverTimestamp(),
+                reviewedBy:
+                  reviewerId,
+                rejectionReason:
+                  nextStatus === "rejected"
+                    ? reason
+                    : "",
+              }
+            );
+          }
         );
 
         setApprovalMessage(
           nextStatus === "approved"
-            ? "Teacher account approved."
-            : "Teacher account rejected."
+            ? "Teacher application approved."
+            : "Teacher application rejected."
         );
+
+        await loadUserDetails();
       } catch (approvalError) {
         console.error(
-          "Unable to update teacher approval:",
+          "Unable to update teacher application:",
           approvalError
         );
 
-        setApprovalMessage(
-          "Unable to update teacher approval."
-        );
+        const message =
+          approvalError instanceof Error
+            ? approvalError.message
+            : "";
+
+        if (
+          message ===
+          "STALE_APPLICATION"
+        ) {
+          setApprovalMessage(
+            "This application changed while you were reviewing it. The latest submission has been reloaded."
+          );
+          await loadUserDetails();
+        } else {
+          setApprovalMessage(
+            "Unable to update teacher application."
+          );
+        }
       } finally {
         setProcessingApproval(false);
       }
@@ -379,7 +460,6 @@ function UserDetailsPage() {
       <div className="details-page">
         <div className="details-shell">
           <div className="details-card">
-
             <button
               type="button"
               className="details-back"
@@ -394,18 +474,20 @@ function UserDetailsPage() {
               {error ||
                 "User account could not be found."}
             </div>
-
           </div>
         </div>
       </div>
     );
   }
 
+  const applicationStatus =
+    application?.status ||
+    "not submitted";
+
   return (
     <div className="details-page">
       <div className="details-shell">
         <div className="details-card">
-
           <button
             type="button"
             className="details-back"
@@ -420,23 +502,49 @@ function UserDetailsPage() {
             <span className="details-eyebrow">
               ACCOUNT DETAILS
             </span>
-
             <h1>{user.name}</h1>
           </div>
 
-          {user.role ===
-            "teacher" && (
+          {user.role === "teacher" && (
             <section className="details-approval">
-              <div>
+              <div className="details-approval-summary">
                 <span className="details-label">
-                  TEACHER APPROVAL
+                  TEACHER APPLICATION
                 </span>
                 <strong>
-                  {formatRole(
-                    user.approvalStatus ||
-                      "approved"
-                  )}
+                  {application
+                    ? formatRole(
+                        application.status
+                      )
+                    : "No application"}
                 </strong>
+
+                {application && (
+                  <div className="details-application-meta">
+                    <span>
+                      Submission #{application.submissionNumber}
+                    </span>
+                    <span>
+                      {application.documentType ||
+                        "Document type unavailable"}
+                    </span>
+                    <span>
+                      Public ID: {application.publicId || "—"}
+                    </span>
+                    <span>
+                      Asset ID: {application.assetId || "—"}
+                    </span>
+                  </div>
+                )}
+
+                {application?.status ===
+                  "rejected" &&
+                  application.rejectionReason && (
+                    <p className="details-rejection-reason">
+                      Previous reason: {application.rejectionReason}
+                    </p>
+                  )}
+
                 {approvalMessage && (
                   <p className="details-success">
                     {approvalMessage}
@@ -444,50 +552,63 @@ function UserDetailsPage() {
                 )}
               </div>
 
-              <div className="details-approval-actions">
-                <button
-                  type="button"
-                  disabled={
-                    processingApproval ||
-                    user.approvalStatus ===
-                      "approved"
-                  }
-                  onClick={() =>
-                    void handleApproval(
-                      "approved"
-                    )
-                  }
-                >
-                  Approve
-                </button>
+              {application?.status ===
+                "pending" && (
+                <div className="details-approval-review">
+                  <p className="details-review-note">
+                    Review the protected proof asset in Cloudinary Console using the Public ID or Asset ID above before deciding.
+                  </p>
 
-                <button
-                  type="button"
-                  className="reject"
-                  disabled={
-                    processingApproval ||
-                    user.approvalStatus ===
-                      "rejected"
-                  }
-                  onClick={() =>
-                    void handleApproval(
-                      "rejected"
-                    )
-                  }
-                >
-                  Reject
-                </button>
-              </div>
+                  <label className="details-rejection-field">
+                    Rejection reason
+                    <textarea
+                      value={rejectionReason}
+                      disabled={processingApproval}
+                      placeholder="Required only when rejecting"
+                      onChange={(event) =>
+                        setRejectionReason(
+                          event.target.value
+                        )
+                      }
+                    />
+                  </label>
+
+                  <div className="details-approval-actions">
+                    <button
+                      type="button"
+                      disabled={processingApproval}
+                      onClick={() =>
+                        void handleApproval(
+                          "approved"
+                        )
+                      }
+                    >
+                      Approve
+                    </button>
+
+                    <button
+                      type="button"
+                      className="reject"
+                      disabled={processingApproval}
+                      onClick={() =>
+                        void handleApproval(
+                          "rejected"
+                        )
+                      }
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
           <div className="details-grid">
-
             <div className="details-field">
               <span className="details-label">
                 ROLE
               </span>
-
               <span className="details-value">
                 {formatRole(user.role)}
               </span>
@@ -498,25 +619,24 @@ function UserDetailsPage() {
                 <span className="details-label">
                   EMAIL OR USERNAME
                 </span>
-
                 <span className="details-value">
                   {user.emailOrUsername}
                 </span>
               </div>
             )}
 
-            {user.role ===
-              "teacher" && (
+            {user.role === "teacher" && (
               <div className="details-field">
                 <span className="details-label">
-                  APPROVAL STATUS
+                  APPLICATION STATUS
                 </span>
-
                 <span className="details-value">
-                  {formatRole(
-                    user.approvalStatus ||
-                      "approved"
-                  )}
+                  {applicationStatus ===
+                  "not submitted"
+                    ? "No application"
+                    : formatRole(
+                        applicationStatus
+                      )}
                 </span>
               </div>
             )}
@@ -526,7 +646,6 @@ function UserDetailsPage() {
                 <span className="details-label">
                   ACCOUNT STATUS
                 </span>
-
                 <span className="details-value">
                   {formatRole(user.status)}
                 </span>
@@ -538,7 +657,6 @@ function UserDetailsPage() {
                 <span className="details-label">
                   SCHOOL
                 </span>
-
                 <span className="details-value">
                   {user.school}
                 </span>
@@ -550,7 +668,6 @@ function UserDetailsPage() {
                 <span className="details-label">
                   TITLE
                 </span>
-
                 <span className="details-value">
                   {user.title}
                 </span>
@@ -562,7 +679,6 @@ function UserDetailsPage() {
                 <span className="details-label">
                   TEACHER ID
                 </span>
-
                 <span className="details-value">
                   {user.teacherId}
                 </span>
@@ -574,7 +690,6 @@ function UserDetailsPage() {
                 <span className="details-label">
                   DATE CREATED
                 </span>
-
                 <span className="details-value">
                   {formatTimestamp(
                     user.createdAt
@@ -588,7 +703,6 @@ function UserDetailsPage() {
                 <span className="details-label">
                   LAST LOGIN
                 </span>
-
                 <span className="details-value">
                   {formatTimestamp(
                     user.lastLogin
@@ -596,9 +710,7 @@ function UserDetailsPage() {
                 </span>
               </div>
             )}
-
           </div>
-
         </div>
       </div>
     </div>
