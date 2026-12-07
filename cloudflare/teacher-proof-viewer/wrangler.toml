@@ -1,0 +1,8 @@
+name = "mathalino-teacher-proof-viewer"
+main = "src/index.js"
+compatibility_date = "2026-12-07"
+
+[vars]
+FIREBASE_PROJECT_ID = "mathalino-5f329"
+CLOUDINARY_CLOUD_NAME = "dvbumydsb"
+ALLOWED_ORIGINS = "http://localhost:5173,https://mathalino-5f329.web.app,https://mathalino-5f329.firebaseapp.com"

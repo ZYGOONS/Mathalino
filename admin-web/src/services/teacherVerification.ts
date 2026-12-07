@@ -67,6 +67,34 @@ const UPLOAD_PRESET =
 const CLOUDINARY_UPLOAD_ENDPOINT =
   `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`;
 
+function storedDocumentType(
+  value: TeacherDocumentType
+): string {
+  return value === "Teacher ID"
+    ? "teacher_id"
+    : "employment_certificate";
+}
+
+function displayDocumentType(
+  value: unknown
+): string {
+  const normalized =
+    String(value ?? "").trim();
+
+  if (normalized === "teacher_id") {
+    return "Teacher ID";
+  }
+
+  if (
+    normalized ===
+    "employment_certificate"
+  ) {
+    return "Employment certificate";
+  }
+
+  return normalized;
+}
+
 function normalizeStatus(
   value: unknown
 ): TeacherApplicationStatus {
@@ -96,7 +124,9 @@ function applicationFromData(
     schoolName:
       String(data.schoolName ?? ""),
     documentType:
-      String(data.documentType ?? ""),
+      displayDocumentType(
+        data.documentType
+      ),
     assetId:
       String(data.assetId ?? ""),
     publicId:
@@ -300,7 +330,7 @@ export async function uploadTeacherProof(
     version:
       Number(data.version ?? 0),
     cloudName:
-      String(data.cloud_name ?? ""),
+      CLOUD_NAME,
   };
 
   if (
@@ -383,7 +413,10 @@ export async function createInitialTeacherApplication(
         {
           teacherId,
           schoolName,
-          documentType,
+          documentType:
+            storedDocumentType(
+              documentType
+            ),
           ...asset,
           status: "pending",
           submittedAt:
@@ -444,7 +477,10 @@ export async function replaceRejectedTeacherProof(
           teacherId,
           schoolName:
             current.schoolName,
-          documentType,
+          documentType:
+            storedDocumentType(
+              documentType
+            ),
           ...asset,
           status: "pending",
           submittedAt:

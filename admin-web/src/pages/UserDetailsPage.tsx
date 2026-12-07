@@ -27,6 +27,10 @@ import {
   type TeacherApplication,
 } from "../services/teacherVerification";
 
+import {
+  fetchTeacherProof,
+} from "../services/teacherProofViewer";
+
 import "./UserDetailsPage.css";
 
 interface UserDetails {
@@ -138,6 +142,18 @@ function UserDetailsPage() {
     useState(false);
 
   const [approvalMessage, setApprovalMessage] =
+    useState("");
+
+  const [viewingProof, setViewingProof] =
+    useState(false);
+
+  const [proofViewError, setProofViewError] =
+    useState("");
+
+  const [proofPreviewUrl, setProofPreviewUrl] =
+    useState("");
+
+  const [proofPreviewType, setProofPreviewType] =
     useState("");
 
   const [rejectionReason, setRejectionReason] =
@@ -302,6 +318,59 @@ function UserDetailsPage() {
   useEffect(() => {
     void loadUserDetails();
   }, [userId]);
+
+  const closeProofPreview = () => {
+    if (proofPreviewUrl) {
+      URL.revokeObjectURL(
+        proofPreviewUrl
+      );
+    }
+
+    setProofPreviewUrl("");
+    setProofPreviewType("");
+  };
+
+  const handleViewProof =
+    async () => {
+      if (
+        !user ||
+        user.role !== "teacher" ||
+        !application?.assetId
+      ) {
+        return;
+      }
+
+      try {
+        setViewingProof(true);
+        setProofViewError("");
+        closeProofPreview();
+
+        const proofBlob =
+          await fetchTeacherProof(
+            user.id
+          );
+
+        const objectUrl =
+          URL.createObjectURL(
+            proofBlob
+          );
+
+        setProofPreviewType(
+          proofBlob.type
+        );
+        setProofPreviewUrl(
+          objectUrl
+        );
+      } catch (viewError) {
+        setProofViewError(
+          viewError instanceof Error
+            ? viewError.message
+            : "Unable to open the teacher verification document."
+        );
+      } finally {
+        setViewingProof(false);
+      }
+    };
 
   const handleApproval =
     async (
@@ -552,13 +621,36 @@ function UserDetailsPage() {
                 )}
               </div>
 
+              {application?.assetId && (
+                <div className="details-proof-review">
+                  <button
+                    type="button"
+                    className="details-view-proof"
+                    disabled={viewingProof}
+                    onClick={() =>
+                      void handleViewProof()
+                    }
+                  >
+                    {viewingProof
+                      ? "Opening document..."
+                      : "View uploaded proof"}
+                  </button>
+
+                  <p className="details-review-note">
+                    Opens the protected teacher proof directly inside Mathalino. No separate Cloudinary login is required.
+                  </p>
+
+                  {proofViewError && (
+                    <p className="details-proof-error">
+                      {proofViewError}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {application?.status ===
                 "pending" && (
                 <div className="details-approval-review">
-                  <p className="details-review-note">
-                    Review the protected proof asset in Cloudinary Console using the Public ID or Asset ID above before deciding.
-                  </p>
-
                   <label className="details-rejection-field">
                     Rejection reason
                     <textarea
@@ -713,6 +805,66 @@ function UserDetailsPage() {
           </div>
         </div>
       </div>
+
+      {proofPreviewUrl && (
+        <div
+          className="details-proof-preview-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (
+              event.target ===
+              event.currentTarget
+            ) {
+              closeProofPreview();
+            }
+          }}
+        >
+          <section
+            className="details-proof-preview-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-proof-preview-title"
+          >
+            <div className="details-proof-preview-header">
+              <div>
+                <span className="details-label">
+                  TEACHER VERIFICATION DOCUMENT
+                </span>
+                <h2 id="teacher-proof-preview-title">
+                  {user.name}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                className="details-proof-preview-close"
+                onClick={closeProofPreview}
+                aria-label="Close document preview"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="details-proof-preview-body">
+              {proofPreviewType.startsWith(
+                "image/"
+              ) ? (
+                <img
+                  src={proofPreviewUrl}
+                  alt={`Verification document uploaded by ${user.name}`}
+                  className="details-proof-preview-image"
+                />
+              ) : (
+                <iframe
+                  src={proofPreviewUrl}
+                  title={`Verification document uploaded by ${user.name}`}
+                  className="details-proof-preview-frame"
+                />
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
