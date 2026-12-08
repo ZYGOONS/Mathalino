@@ -6,6 +6,7 @@ import {
 import {
   useNavigate,
   useParams,
+  useSearchParams,
 } from "react-router";
 
 import {
@@ -287,6 +288,17 @@ function TeacherQuestionPreviewPage() {
   const navigate =
     useNavigate();
 
+  const [
+    searchParams,
+  ] =
+    useSearchParams();
+
+  const editingQuestions =
+    searchParams.get(
+      "edit"
+    ) ===
+    "1";
+
   const {
     activityId,
   } =
@@ -549,7 +561,12 @@ function TeacherQuestionPreviewPage() {
                 );
 
                 setManualDrafts(
-                  []
+                  createManualDrafts({
+                    ...loadedActivity,
+
+                    savedQuestions:
+                      generated,
+                  })
                 );
               } else {
                 setQuestions(
@@ -565,7 +582,8 @@ function TeacherQuestionPreviewPage() {
 
               setSaved(
                 savedQuestions.length >
-                0
+                  0 &&
+                !editingQuestions
               );
 
               setLoading(
@@ -599,6 +617,7 @@ function TeacherQuestionPreviewPage() {
     },
     [
       activityId,
+      editingQuestions,
       navigate,
     ]
   );
@@ -633,6 +652,15 @@ function TeacherQuestionPreviewPage() {
 
         setQuestions(
           generated
+        );
+
+        setManualDrafts(
+          createManualDrafts({
+            ...activity,
+
+            savedQuestions:
+              generated,
+          })
         );
       } catch (
         generationError
@@ -764,6 +792,16 @@ function TeacherQuestionPreviewPage() {
       ) {
         navigate(
           "/teacher/activities"
+        );
+
+        return;
+      }
+
+      if (
+        editingQuestions
+      ) {
+        navigate(
+          `/teacher/activities/${activityId}`
         );
 
         return;
@@ -943,10 +981,7 @@ function TeacherQuestionPreviewPage() {
         );
 
         const finalQuestions =
-          activity.questionSource ===
-          "teacher-made"
-            ? buildManualQuestions()
-            : questions;
+          buildManualQuestions();
 
         if (
           !Number.isInteger(
@@ -1095,17 +1130,21 @@ function TeacherQuestionPreviewPage() {
         </span>
 
         <h2>
-          {activity?.questionSource ===
-          "teacher-made"
-            ? "Create Questions"
-            : "Preview Questions"}
+          {editingQuestions
+            ? "Edit Questions"
+            : activity?.questionSource ===
+                "teacher-made"
+              ? "Create Questions"
+              : "Review Questions"}
         </h2>
 
         <p>
-          {activity?.questionSource ===
-          "teacher-made"
-            ? "Create the question set that will be used during the learner's Smart Analyzer Board session."
-            : "Review the generated questions that will be used during the learner's Smart Analyzer Board session."}
+          {editingQuestions
+            ? "Review or change individual questions for this new activity revision before assigning it."
+            : activity?.questionSource ===
+                "teacher-made"
+              ? "Create the question set that will be used during the learner's Smart Analyzer Board session."
+              : "Review or edit the generated questions before saving the final question set."}
         </p>
 
       </div>
@@ -1245,19 +1284,23 @@ function TeacherQuestionPreviewPage() {
             <strong>
               {saved
                 ? "This question set is saved"
-                : activity.questionSource ===
-                    "teacher-made"
-                  ? "Create each question before saving"
-                  : "Review before saving"}
+                : editingQuestions
+                  ? "Edit the question set before saving"
+                  : activity.questionSource ===
+                      "teacher-made"
+                    ? "Create each question before saving"
+                    : "Review or edit before saving"}
             </strong>
 
             <p>
               {saved
                 ? "These questions are now saved for this activity."
-                : activity.questionSource ===
-                    "teacher-made"
-                  ? `Enter question values within the ${activity.minNumber}–${activity.maxNumber} activity range.`
-                  : "You may regenerate the questions until you are satisfied, then save the final set."}
+                : editingQuestions
+                  ? `Update any question values within the ${activity.minNumber}–${activity.maxNumber} activity range, then save the revised set.`
+                  : activity.questionSource ===
+                      "teacher-made"
+                    ? `Enter question values within the ${activity.minNumber}–${activity.maxNumber} activity range.`
+                    : "You may edit individual questions or regenerate the full set, then save the final questions."}
             </p>
 
           </section>
@@ -1311,15 +1354,15 @@ function TeacherQuestionPreviewPage() {
               >
                 {saving
                   ? "Saving..."
-                  : "Save Question Set"}
+                  : editingQuestions
+                    ? "Save Question Changes"
+                    : "Save Question Set"}
               </button>
 
             </div>
           )}
 
-          {activity.questionSource ===
-            "teacher-made" &&
-          !saved ? (
+          {!saved ? (
             <section className="teacher-question-preview-section">
 
               <div className="teacher-question-preview-section-heading">
@@ -1327,7 +1370,10 @@ function TeacherQuestionPreviewPage() {
                 <div>
 
                   <span>
-                    TEACHER-MADE QUESTION SET
+                    {activity.questionSource ===
+                    "generated"
+                      ? "EDITABLE GENERATED QUESTION SET"
+                      : "TEACHER-MADE QUESTION SET"}
                   </span>
 
                   <h3>
@@ -1340,7 +1386,10 @@ function TeacherQuestionPreviewPage() {
                 </div>
 
                 <small>
-                  Fill in each question before saving.
+                  {activity.questionSource ===
+                  "generated"
+                    ? "Review or change any generated question before saving."
+                    : "Fill in each question before saving."}
                 </small>
 
               </div>

@@ -509,7 +509,10 @@ function TeacherEditActivityPage() {
    */
 
   const handleSave =
-    async () => {
+    async (
+      editQuestionsAfterSave =
+        false
+    ) => {
       if (
         !activityId ||
         !teacherId ||
@@ -703,10 +706,15 @@ function TeacherEditActivityPage() {
           }
         );
 
+        const questionRoute =
+          `/teacher/activities/${newReference.id}/questions`;
+
         navigate(
           generatorSettingsChanged
-            ? `/teacher/activities/${newReference.id}/questions`
-            : `/teacher/activities/${newReference.id}`
+            ? questionRoute
+            : editQuestionsAfterSave
+              ? `${questionRoute}?edit=1`
+              : `/teacher/activities/${newReference.id}`
         );
       } catch (
         saveError
@@ -1072,7 +1080,7 @@ function TeacherEditActivityPage() {
                   </small>
                 ) : (
                   <small>
-                    1–100 questions
+                    5–100 questions
                   </small>
                 )}
 
@@ -1127,10 +1135,11 @@ function TeacherEditActivityPage() {
                 Changing the topic,
                 grade, difficulty, number
                 range, or question count
-                will clear previously
-                saved generated questions
-                so they can be regenerated
-                using the new settings.
+                will prepare a new question
+                set for this activity revision.
+                Use Save & Edit Questions to
+                review or change individual
+                questions before assigning it.
               </p>
 
             </div>
@@ -1224,6 +1233,23 @@ function TeacherEditActivityPage() {
                 }
               >
                 Cancel
+              </button>
+
+              <button
+                type="button"
+                className="teacher-edit-activity-save"
+                disabled={
+                  saving
+                }
+                onClick={() => {
+                  void handleSave(
+                    true
+                  );
+                }}
+              >
+                {saving
+                  ? "Saving..."
+                  : "Save & Edit Questions"}
               </button>
 
               <button

@@ -995,7 +995,7 @@ function TeacherCreateActivityPage() {
               </small>
             ) : (
               <small>
-                1–100 questions
+                5–100 questions
               </small>
             )}
 

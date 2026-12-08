@@ -446,7 +446,7 @@ export async function reviewRecommendation(
 
         if (
           expected.questionCount <
-            1 ||
+            5 ||
           expected.questionCount >
             100 ||
           expected.previewQuestions

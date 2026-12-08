@@ -1106,6 +1106,34 @@ function TeacherAssignActivityPage() {
       ]
     );
 
+
+  /* AUTO-SELECT NEWEST SCHOOL YEAR */
+  useEffect(
+    () => {
+      if (
+        schoolYears.length ===
+        0
+      ) {
+        return;
+      }
+
+      if (
+        !selectedSchoolYear ||
+        !schoolYears.includes(
+          selectedSchoolYear
+        )
+      ) {
+        setSelectedSchoolYear(
+          schoolYears[0]
+        );
+      }
+    },
+    [
+      schoolYears,
+      selectedSchoolYear,
+    ]
+  );
+
   const availableGrades =
     useMemo(
       () =>
@@ -1627,9 +1655,6 @@ function TeacherAssignActivityPage() {
       ""
     );
 
-    setSelectedSchoolYear(
-      ""
-    );
 
     setSelectedGrade(
       ""
@@ -3293,9 +3318,13 @@ function TeacherAssignActivityPage() {
 
             </div>
 
-            <div className="teacher-assign-section-grid">
-
-              <div className="teacher-assign-field">
+            <div
+              className="teacher-assign-field"
+              style={{
+                maxWidth: "360px",
+                marginBottom: "16px",
+              }}
+            >
 
                 <label htmlFor="section-school-year">
                   SCHOOL YEAR
@@ -3357,9 +3386,14 @@ function TeacherAssignActivityPage() {
 
                 </select>
 
+                <small>
+                  Newest school year is selected automatically. Change only if needed.
+                </small>
+
               </div>
 
-              <div className="teacher-assign-field">
+            <div className="teacher-assign-section-grid">
+<div className="teacher-assign-field">
 
                 <label htmlFor="section-grade">
                   GRADE

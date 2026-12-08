@@ -1313,12 +1313,10 @@ function TeacherLearnerPerformancePage() {
     );
 
   const [
-    evidenceReadFailed,
+    ,
     setEvidenceReadFailed,
   ] =
-    useState(
-      false
-    );
+    useState(false);
 
   const [
     selectedTopic,
@@ -2667,15 +2665,6 @@ function TeacherLearnerPerformancePage() {
           role="status"
         >
           {success}
-        </div>
-      )}
-
-      {evidenceReadFailed && (
-        <div
-          className="teacher-performance-error"
-          role="status"
-        >
-          Some first-try evidence could not be loaded. Mastery will not be assumed when evidence is unavailable.
         </div>
       )}
 
